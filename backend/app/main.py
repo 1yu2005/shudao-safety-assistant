@@ -1,0 +1,131 @@
+﻿"""
+蜀道安全助手 — FastAPI 应用入口。
+
+使用工厂模式 create_app() 创建应用实例。
+启动命令：uvicorn app.main:app --reload --port 8000
+"""
+
+import os
+import sys
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from loguru import logger
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.config import settings
+from app.core.response import BizException
+
+# ---------- 日志配置 ----------
+logger.remove()
+logger.add(
+    sys.stdout,
+    colorize=True,
+    format=(
+        "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
+        "<level>{level: <8}</level> | "
+        "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
+        "<level>{message}</level>"
+    ),
+)
+
+# 确保 logs/ 目录存在后添加文件日志
+os.makedirs("logs", exist_ok=True)
+logger.add(
+    "logs/app.log",
+    rotation="00:00",
+    retention="7 days",
+    encoding="utf-8",
+)
+
+
+# ---------- 应用工厂 ----------
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="蜀道安全助手 API",
+        version="0.1.0",
+        docs_url="/docs",
+        redoc_url="/redoc",
+    )
+
+    # CORS 中间件
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.CORS_ORIGINS.split(","),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # ---------- 全局异常处理 ----------
+    @app.exception_handler(BizException)
+    async def biz_exception_handler(request: Request, exc: BizException):
+        return JSONResponse(
+            status_code=exc.http_status,
+            content={"code": exc.code, "message": exc.message, "data": None},
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+        # 根据 HTTP 状态码映射业务码
+        http_code_map = {
+            404: 2001,  # 资源不存在
+            405: 1001,  # 方法不允许 → 归入参数类错误
+            422: 1001,  # Pydantic 校验失败 → 参数校验错误
+        }
+        biz_code = http_code_map.get(exc.status_code, 5000)
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"code": biz_code, "message": str(exc.detail), "data": None},
+        )
+
+    @app.exception_handler(Exception)
+    async def global_exception_handler(request: Request, exc: Exception):
+        logger.exception("Unhandled exception")
+        return JSONResponse(
+            status_code=500,
+            content={"code": 5000, "message": "服务器内部错误", "data": None},
+        )
+
+    # ---------- 健康检查 ----------
+    @app.get("/api/v1/health")
+    async def health_check():
+        return {"status": "ok", "version": "0.1.0"}
+
+    # ---------- 路由注册 ----------
+    from app.api.v1 import auth
+    app.include_router(auth.router, prefix="/api/v1/auth", tags=["认证"])
+
+    # ---------- 统一 404 响应 ----------
+    @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])
+    async def catch_all_not_found(request: Request, full_path: str):
+        return JSONResponse(
+            status_code=404,
+            content={"code": 2001, "message": "资源不存在", "data": None},
+        )
+
+    # ---------- 生命周期事件 ----------
+    @app.on_event("startup")
+    async def startup():
+        from app.core.database import init_db
+        from app.core.redis import init_redis
+
+        await init_db()
+        await init_redis()
+        logger.info("Application startup complete.")
+
+    @app.on_event("shutdown")
+    async def shutdown():
+        from app.core.database import close_db
+        from app.core.redis import close_redis
+
+        await close_db()
+        await close_redis()
+        logger.info("Application shutdown complete.")
+
+    return app
+
+
+# ---------- 模块级 app 实例 ----------
+app = create_app()

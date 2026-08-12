@@ -1,0 +1,38 @@
+﻿.\venv\Scripts\python.exe : INFO:     Started server process [45584]
+    + CategoryInfo          : NotSpecified: (INFO:     Started server process [45584]:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+INFO:     Waiting for application startup.
+2026-08-12 18:07:34,724 INFO sqlalchemy.engine.Engine SELECT DATABASE()
+2026-08-12 18:07:34,724 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-12 18:07:34,726 INFO sqlalchemy.engine.Engine SELECT @@sql_mode
+2026-08-12 18:07:34,726 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-12 18:07:34,726 INFO sqlalchemy.engine.Engine SELECT @@lower_case_table_names
+2026-08-12 18:07:34,726 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-12 18:07:34,728 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-12 18:07:34,728 INFO sqlalchemy.engine.Engine COMMIT
+[32m2026-08-12 18:07:34[0m | [1mINFO    [0m | [36mapp.main[0m:[36mstartup[0m:[36m109[0m - [1mApplication startup complete.[0m
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8003 (Press CTRL+C to quit)
+2026-08-12 18:07:38,782 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-12 18:07:38,785 INFO sqlalchemy.engine.Engine SELECT users.id, users.username, users.password_hash, users.real_name, users.`role`, users.department, users.phone, users.email, users.avatar_url, users.is_active, users.created_at, users.updated_at 
+FROM users 
+WHERE users.username = %s
+2026-08-12 18:07:38,785 INFO sqlalchemy.engine.Engine [generated in 0.00037s] ('testusr36',)
+(trapped) error reading bcrypt version
+Traceback (most recent call last):
+  File "D:\AI_Course\project2\shudao-safety-assistant\backend\venv\Lib\site-packages\passlib\handlers\bcrypt.py", line 
+620, in _load_backend_mixin
+    version = _bcrypt.__about__.__version__
+              ^^^^^^^^^^^^^^^^^
+AttributeError: module 'bcrypt' has no attribute '__about__'
+2026-08-12 18:07:38,985 INFO sqlalchemy.engine.Engine INSERT INTO users (username, password_hash, real_name, `role`, department, phone, email, avatar_url, is_active) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+2026-08-12 18:07:38,985 INFO sqlalchemy.engine.Engine [generated in 0.00043s] ('testusr36', '$2b$12$8rrJk.fMPfRy4hdUZZZnv.qfnSoB7K0QwkIIRr5I2.U/k7LKE6YwC', '娴?, 'employee', None, None, None, None, 1)
+2026-08-12 18:07:38,988 INFO sqlalchemy.engine.Engine COMMIT
+2026-08-12 18:07:38,994 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-12 18:07:38,995 INFO sqlalchemy.engine.Engine SELECT users.id, users.username, users.password_hash, users.real_name, users.`role`, users.department, users.phone, users.email, users.avatar_url, users.is_active, users.created_at, users.updated_at 
+FROM users 
+WHERE users.id = %s
+2026-08-12 18:07:38,995 INFO sqlalchemy.engine.Engine [generated in 0.00019s] (9,)
+2026-08-12 18:07:39,018 INFO sqlalchemy.engine.Engine ROLLBACK
+INFO:     127.0.0.1:50233 - "POST /api/v1/auth/register HTTP/1.1" 200 OK
