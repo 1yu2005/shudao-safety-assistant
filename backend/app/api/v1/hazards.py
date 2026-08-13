@@ -104,6 +104,19 @@ async def list_hazards(
     })
 
 
+# H07：统计分析（注意：/stats 必须注册在 /{hazard_id} 之前，否则会被路径参数路由拦截）
+@router.get("/stats", summary="统计分析")
+async def get_hazard_stats(
+    service: HazardService = Depends(get_hazard_service),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    获取隐患统计数据：按等级/状态分布、整改率、近 6 月趋势。
+    """
+    stats = await service.get_stats()
+    return success_response(data=stats.model_dump())
+
+
 # H03：隐患详情（含时间线）
 @router.get("/{hazard_id}", summary="隐患详情（含时间线）")
 async def get_hazard_detail(
@@ -188,15 +201,3 @@ async def review_hazard(
     )
     return success_response(data=result.model_dump())
 
-
-# H07：统计分析
-@router.get("/stats", summary="统计分析")
-async def get_hazard_stats(
-    service: HazardService = Depends(get_hazard_service),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    获取隐患统计数据：按等级/状态分布、整改率、近 6 月趋势。
-    """
-    stats = await service.get_stats()
-    return success_response(data=stats.model_dump())

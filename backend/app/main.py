@@ -107,10 +107,11 @@ def create_app() -> FastAPI:
     )
 
     # ---------- 路由注册 ----------
-    from app.api.v1 import auth, upload, hazards
+    from app.api.v1 import auth, upload, hazards, users
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["认证"])
     app.include_router(upload.router, prefix="/api/v1/upload", tags=["文件上传"])
     app.include_router(hazards.router, prefix="/api/v1/hazards", tags=["隐患管理"])
+    app.include_router(users.router, prefix="/api/v1/users", tags=["用户"])
 
     # ---------- 统一 404 响应 ----------
     @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])

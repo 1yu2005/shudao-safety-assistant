@@ -77,7 +77,8 @@ export interface TimelineItem {
   operator_name: string
   content: string
   timestamp: string
-  extra: Record<string, unknown> | null
+  // extra 是任意 JSON（deadline/description/result/comment 等），用 any 方便按需读取
+  extra: Record<string, any> | null
 }
 
 // 整改记录
@@ -134,7 +135,16 @@ export interface StatsResponse {
   monthly_trend: { month: string; total: number; closed: number }[]
 }
 
-// ---- API 函数（对应 H01-H07）----
+// 用户列表项（派单弹窗选择责任人用）
+export interface UserListItem {
+  id: number
+  username: string
+  real_name: string
+  role: string
+  department: string | null
+}
+
+// ---- API 函数（对应 H01-H07 + 用户列表）----
 
 // H01 隐患上报
 export function createHazard(data: HazardCreateRequest) {
@@ -169,4 +179,9 @@ export function reviewHazard(id: number, data: ReviewSubmitRequest) {
 // H07 统计分析
 export function getHazardStats() {
   return get<StatsResponse>('/hazards/stats')
+}
+
+// 用户列表（派单责任人选择，按 role 过滤如 safety_officer）
+export function getUsers(params?: { role?: string }) {
+  return get<{ items: UserListItem[] }>('/users', params)
 }
