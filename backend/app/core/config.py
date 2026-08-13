@@ -1,4 +1,4 @@
-﻿"""应用配置管理 — 基于 pydantic-settings，自动从 .env 加载。"""
+"""应用配置管理 — 基于 pydantic-settings，自动从 .env 加载。"""
 
 from typing import Optional
 
@@ -15,38 +15,38 @@ class Settings(BaseSettings):
     }
 
     # ---------- 应用基础 ----------
-    APP_NAME: str = "蜀道安全助手"
-    DEBUG: bool = True
+    APP_NAME: str = "蜀道安全助手"  # 应用名称（Swagger 标题等展示用）
+    DEBUG: bool = True  # 调试模式：开启时打印 SQL 日志
     LOG_LEVEL: str = "INFO"
-    CORS_ORIGINS: str = "*"
+    CORS_ORIGINS: str = "*"  # 允许的跨域来源，逗号分隔；生产环境改为具体前端域名
 
     # ---------- 数据库 ----------
-    DATABASE_URL: str = ""
-    DATABASE_URL_SYNC: str = ""
-    REDIS_URL: str = "redis://localhost:6379/0"
+    DATABASE_URL: str = ""  # 异步连接串（asyncmy 驱动），格式 mysql+asyncmy://user:pwd@host:port/db?charset=utf8mb4
+    DATABASE_URL_SYNC: str = ""  # 同步连接串（pymysql 驱动），仅供 Alembic 迁移使用
+    REDIS_URL: str = "redis://localhost:6379/0"  # Redis 连接地址（登出 Token 黑名单存储）
 
     # ---------- JWT 认证 ----------
-    JWT_SECRET_KEY: str = ""
-    JWT_ALGORITHM: str = "HS256"
-    JWT_EXPIRE_HOURS: int = 24
+    JWT_SECRET_KEY: str = ""  # JWT 签名密钥（生产环境必须替换为强随机值）
+    JWT_ALGORITHM: str = "HS256"  # JWT 签名算法
+    JWT_EXPIRE_HOURS: int = 24  # Token 有效期（小时），登录响应中的 expires_in 由它计算
 
     # ---------- LLM ----------
-    DASHSCOPE_API_KEY: str = ""
-    LLM_MODEL: str = "qwen-plus"
-    ZHIPUAI_API_KEY: Optional[str] = None
-    LLM_BACKUP_MODEL: Optional[str] = None
+    DASHSCOPE_API_KEY: str = ""  # 通义千问 API Key（Day 4 前替换为真实值）
+    LLM_MODEL: str = "qwen-plus"  # 主模型名
+    ZHIPUAI_API_KEY: Optional[str] = None  # 智谱 GLM API Key（备用模型）
+    LLM_BACKUP_MODEL: Optional[str] = None  # 备用模型名，主模型不可用时降级
 
     # ---------- Embedding & Reranker ----------
-    EMBEDDING_MODEL_PATH: str = ""
-    RERANKER_MODEL_PATH: str = ""
+    EMBEDDING_MODEL_PATH: str = ""  # BGE 向量模型本地路径（Day 4 加载）
+    RERANKER_MODEL_PATH: str = ""  # BGE 重排模型本地路径（Day 4 加载）
 
     # ---------- 文件上传 ----------
-    UPLOAD_DIR: str = "uploads"
-    MAX_UPLOAD_SIZE_MB: int = 50
+    UPLOAD_DIR: str = "uploads"  # 隐患图片上传目录
+    MAX_UPLOAD_SIZE_MB: int = 50  # 单文件上传大小上限（MB）
 
     # ---------- PPT ----------
-    PPT_OUTPUT_DIR: str = "output/ppt"
-    PPT_TEMPLATE_DIR: str = "templates/ppt"
+    PPT_OUTPUT_DIR: str = "output/ppt"  # 生成的 PPT 输出目录（Day 5 使用）
+    PPT_TEMPLATE_DIR: str = "templates/ppt"  # PPT 模板 .pptx 存放目录（Day 5 使用）
 
 
 settings = Settings()

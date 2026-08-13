@@ -1,3 +1,10 @@
+<!-- Login.vue — 登录页
+  职责：用户输入用户名/密码并提交认证。
+  要点：
+    - 表单校验：用户名 3-50 字符、密码 6-128 字符（Element Plus FormRules）
+    - loading 状态防止重复提交；登录失败不清空表单（减少重复输入）
+    - 支持 Enter 键提交；成功后调用 authStore.login() 并按 redirect 参数跳转
+    - 页面标题动态设置为「蜀道安全助手 - 登录」 -->
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { useRoute } from 'vue-router'

@@ -1,4 +1,4 @@
-﻿"""异步数据库引擎 — SQLAlchemy 2.0 async + asyncmy 驱动。"""
+"""异步数据库引擎 — SQLAlchemy 2.0 async + asyncmy 驱动。"""
 
 from typing import AsyncGenerator
 
@@ -7,6 +7,7 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import settings
 
+# 异步引擎：池大小 5、最大溢出 10；DEBUG 开启时打印 SQL（来自 .env）
 engine = create_async_engine(
     settings.DATABASE_URL,
     pool_size=5,
@@ -14,6 +15,7 @@ engine = create_async_engine(
     echo=settings.DEBUG,
 )
 
+# 会话工厂：expire_on_commit=False 使 commit 后对象属性仍可访问
 async_session = async_sessionmaker(
     engine,
     class_=AsyncSession,
