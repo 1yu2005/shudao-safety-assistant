@@ -43,8 +43,8 @@ class Settings(BaseSettings):
     RERANKER_MODEL_PATH: str = ""  # BGE 重排模型本地路径（Day 4 加载）
 
     # ---------- 文件上传 ----------
-    UPLOAD_DIR: str = "uploads"  # 隐患图片上传目录
-    MAX_UPLOAD_SIZE_MB: int = 50  # 单文件上传大小上限（MB）
+    UPLOAD_DIR: str = "uploads"  # 隐患图片上传目录（相对项目根目录）
+    MAX_UPLOAD_SIZE_MB: int = 10  # 单文件上传大小上限（MB），API 文档约定单张≤10MB
 
     # ---------- PPT ----------
     PPT_OUTPUT_DIR: str = "output/ppt"  # 生成的 PPT 输出目录（Day 5 使用）
