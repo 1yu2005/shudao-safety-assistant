@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import String, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
@@ -49,6 +49,11 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(
         server_default=func.now(), onupdate=func.now(), comment="更新时间"
     )
+
+    # 关系
+    reported_hazards = relationship("Hazard", back_populates="reporter")
+    assigned_hazards = relationship("HazardAssignment", back_populates="assignee")
+    reviews_given = relationship("HazardReview", back_populates="reviewer")
 
     def __repr__(self) -> str:
         return f"<User(id={self.id}, username={self.username!r}, role={self.role})>"
