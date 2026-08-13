@@ -25,6 +25,7 @@ from app.schemas.hazard import (
     ReviewSubmitRequest, HazardListQuery, HazardResponse, HazardListItem,
     HazardDetailResponse, HazardAssignResponse, StatsResponse, TimelineItem,
     RectificationResponse, ReviewResponse, MonthlyTrendItem,
+    HazardLevel, HazardStatus,
 )
 
 
@@ -424,15 +425,17 @@ class HazardService:
 
     async def get_stats(self) -> StatsResponse:
         """获取隐患统计数据：按等级/状态分布、整改率、月度趋势。"""
-        # 1. 按等级分布
+        # 1. 按等级分布（补全全部枚举，缺失的记 0）
         stmt = select(Hazard.level, func.count(Hazard.id)).group_by(Hazard.level)
         result = await self.db.execute(stmt)
-        by_level = {row[0]: row[1] for row in result.all()}
+        by_level = {level.value: 0 for level in HazardLevel}
+        by_level.update({row[0]: row[1] for row in result.all()})
 
-        # 2. 按状态分布
+        # 2. 按状态分布（补全全部枚举，缺失的记 0）
         stmt = select(Hazard.status, func.count(Hazard.id)).group_by(Hazard.status)
         result = await self.db.execute(stmt)
-        by_status = {row[0]: row[1] for row in result.all()}
+        by_status = {s.value: 0 for s in HazardStatus}
+        by_status.update({row[0]: row[1] for row in result.all()})
 
         # 3. 整改率
         total_result = await self.db.execute(select(func.count(Hazard.id)))

@@ -9,7 +9,7 @@
 """
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.deps import get_current_user, require_role
+from app.core.deps import get_current_user
 from app.core.response import success_response
 from app.models.user import User
 from app.schemas.hazard import (
@@ -31,7 +31,7 @@ router = APIRouter()
 async def create_hazard(
     data: HazardCreate,
     service: HazardService = Depends(get_hazard_service),
-    current_user: User = Depends(require_role("admin", "safety_officer")),
+    current_user: User = Depends(get_current_user),
 ):
     """
     所有已登录用户可上报隐患，Service 层创建隐患记录，状态为 'pending'。
