@@ -2,6 +2,7 @@
 
 from typing import Optional
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings
 
 
@@ -26,7 +27,10 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"  # Redis 连接地址（登出 Token 黑名单存储）
 
     # ---------- JWT 认证 ----------
-    JWT_SECRET_KEY: str = ""  # JWT 签名密钥（生产环境必须替换为强随机值）
+    # 兼容 Day1 已使用的 JWT_SECRET，同时在代码中统一使用 JWT_SECRET_KEY。
+    JWT_SECRET_KEY: str = Field("", validation_alias=AliasChoices("JWT_SECRET_KEY", "JWT_SECRET"))
+    YOLO_MODEL_PATH: str = "yolov8n.pt"
+    YOLO_CONFIDENCE: float = 0.25
     JWT_ALGORITHM: str = "HS256"  # JWT 签名算法
     JWT_EXPIRE_HOURS: int = 24  # Token 有效期（小时），登录响应中的 expires_in 由它计算
 

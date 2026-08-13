@@ -46,10 +46,12 @@ CREATE TABLE IF NOT EXISTS hazards (
 CREATE TABLE IF NOT EXISTS hazard_assignments (
     id          BIGINT AUTO_INCREMENT PRIMARY KEY,
     hazard_id   BIGINT   NOT NULL COMMENT '隐患 ID',
+    assigner_id BIGINT   NULL COMMENT '派单人 ID',
     assignee_id BIGINT   NOT NULL COMMENT '责任人 ID',
     deadline    DATETIME NOT NULL COMMENT '整改截止日期',
     assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '派单时间',
     FOREIGN KEY (hazard_id)   REFERENCES hazards(id) ON DELETE CASCADE,
+    FOREIGN KEY (assigner_id) REFERENCES users(id) ON DELETE RESTRICT,
     FOREIGN KEY (assignee_id) REFERENCES users(id)   ON DELETE RESTRICT,
     INDEX idx_assignments_hazard (hazard_id),
     INDEX idx_assignments_assignee (assignee_id)
@@ -61,10 +63,12 @@ CREATE TABLE IF NOT EXISTS hazard_assignments (
 CREATE TABLE IF NOT EXISTS hazard_rectifications (
     id          BIGINT AUTO_INCREMENT PRIMARY KEY,
     hazard_id   BIGINT       NOT NULL COMMENT '隐患 ID',
+    user_id     BIGINT       NULL COMMENT '整改人 ID',
     description TEXT         NOT NULL COMMENT '整改措施描述',
     images      JSON         COMMENT '整改后图片 URL 列表',
     submitted_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '提交时间',
     FOREIGN KEY (hazard_id) REFERENCES hazards(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
     INDEX idx_rectifications_hazard (hazard_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='隐患整改反馈表';
 

@@ -162,9 +162,10 @@ class HazardService:
             "extra": {"id": hazard.id, "title": hazard.title},
         }))
 
+        assignments = sorted(hazard.assignments, key=lambda a: (a.assigned_at, a.id))
         # 节点 2：派单（取最新的 assignment）
-        if hazard.assignments:
-            latest_assign = sorted(hazard.assignments, key=lambda a: a.assigned_at)[-1]
+        if assignments:
+            latest_assign = assignments[-1]
             assigner_name = latest_assign.assigner.real_name if latest_assign.assigner else "未知"
             assignee_name = latest_assign.assignee.real_name if latest_assign.assignee else "未知"
             timeline.append(TimelineItem.model_validate({
@@ -197,13 +198,14 @@ class HazardService:
             }))
 
         # 4. 构建 HazardResponse（核心信息）
-        current_assignee_id = hazard.assignments[-1].assignee_id if hazard.assignments else None
+        current_assignment = assignments[-1] if assignments else None
+        current_assignee_id = current_assignment.assignee_id if current_assignment else None
         current_assignee_name = (
-            hazard.assignments[-1].assignee.real_name
-            if hazard.assignments and hazard.assignments[-1].assignee
+            current_assignment.assignee.real_name
+            if current_assignment and current_assignment.assignee
             else None
         )
-        current_deadline = hazard.assignments[-1].deadline if hazard.assignments else None
+        current_deadline = current_assignment.deadline if current_assignment else None
 
         hazard_resp = HazardResponse.model_validate({
             "id": hazard.id,
@@ -341,7 +343,11 @@ class HazardService:
             raise BizException(code=4001, message="当前状态不允许整改反馈")
 
         # 3. 校验当前责任人（取最新一条 assignment）
-        latest_assignment = hazard.assignments[-1] if hazard.assignments else None
+        latest_assignment = max(
+            hazard.assignments,
+            key=lambda assignment: (assignment.assigned_at, assignment.id),
+            default=None,
+        )
         if not latest_assignment or latest_assignment.assignee_id != operator_id:
             raise BizException(code=4003, message="您不是该隐患的责任人", http_status=403)
 

@@ -9,6 +9,7 @@ import os
 import sys
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from loguru import logger
@@ -66,6 +67,13 @@ def create_app() -> FastAPI:
             content={"code": exc.code, "message": exc.message, "data": None},
         )
 
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        return JSONResponse(
+            status_code=400,
+            content={"code": 1001, "message": "参数校验错误", "data": exc.errors()},
+        )
+
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         # 根据 HTTP 状态码映射业务码与提示语
@@ -112,11 +120,12 @@ def create_app() -> FastAPI:
     )
 
     # ---------- 路由注册 ----------
-    from app.api.v1 import auth, upload, hazards, users
+    from app.api.v1 import ai, auth, upload, hazards, users
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["认证"])
     app.include_router(upload.router, prefix="/api/v1/upload", tags=["文件上传"])
     app.include_router(hazards.router, prefix="/api/v1/hazards", tags=["隐患管理"])
     app.include_router(users.router, prefix="/api/v1/users", tags=["用户"])
+    app.include_router(ai.router, prefix="/api/v1/ai", tags=["AI 能力"])
 
     # ---------- 生命周期事件 ----------
     @app.on_event("startup")

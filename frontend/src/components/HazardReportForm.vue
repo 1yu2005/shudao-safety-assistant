@@ -54,6 +54,17 @@
       <div class="upload-tip">最多上传 5 张现场照片，单张不超过 10MB</div>
     </el-form-item>
 
+    <el-form-item v-if="detectionResults.length" label="识别结果">
+      <div class="detection-list">
+        <div v-for="result in detectionResults" :key="result.url" class="detection-card">
+          <canvas :ref="(el) => drawDetection(el as HTMLCanvasElement | null, result)" class="detection-canvas" />
+          <el-text size="small">
+            {{ result.detections.length ? `识别到 ${result.detections.length} 个目标` : '未识别到目标' }}
+          </el-text>
+        </div>
+      </div>
+    </el-form-item>
+
     <div style="text-align: right">
       <el-button @click="$emit('close')">取消</el-button>
       <el-button type="primary" :loading="submitting" @click="handleSubmit">提交上报</el-button>
@@ -87,6 +98,9 @@ const form = reactive({
 
 // 上传组件文件列表（用于显示缩略图）
 const fileList = ref<UploadUserFile[]>([])
+interface Detection { label: string; confidence: number; bbox: [number, number, number, number] }
+interface DetectionResult { url: string; detections: Detection[] }
+const detectionResults = ref<DetectionResult[]>([])
 
 // ---- 表单校验规则 ----
 const rules: FormRules = {
@@ -111,6 +125,15 @@ async function uploadImage(options: UploadRequestOptions) {
     const res: any = await request.post('/upload/image', formData)
     form.images.push(res.data.url) // 收集上传成功后的图片 URL
     options.onSuccess?.(res.data)
+    try {
+      const detectData = new FormData()
+      detectData.append('file', options.file)
+      const detectionRes: any = await request.post('/ai/detect_hazard', detectData)
+      detectionResults.value.push({ url: res.data.url, detections: detectionRes.data.detections || [] })
+    } catch (error) {
+      // 检测属于上报增强能力，失败不阻塞图片上传和隐患提交。
+      console.warn('图片识别失败', error)
+    }
   } catch (e: any) {
     // 错误提示已由 request.ts 拦截器统一弹出，这里仅通知 el-upload 上传失败
     options.onError?.(e as any)
@@ -129,7 +152,36 @@ function handleRemove(file: UploadUserFile) {
   const url = (file.response as { url?: string } | undefined)?.url
   if (url) {
     form.images = form.images.filter((img) => img !== url)
+    detectionResults.value = detectionResults.value.filter((item) => item.url !== url)
   }
+}
+
+function drawDetection(canvas: HTMLCanvasElement | null, result: DetectionResult) {
+  if (!canvas) return
+  const image = new Image()
+  image.onload = () => {
+    const maxWidth = 420
+    const scale = Math.min(1, maxWidth / image.naturalWidth)
+    canvas.width = image.naturalWidth * scale
+    canvas.height = image.naturalHeight * scale
+    const context = canvas.getContext('2d')
+    if (!context) return
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    context.strokeStyle = '#f5222d'
+    context.fillStyle = '#f5222d'
+    context.lineWidth = 2
+    context.font = '14px sans-serif'
+    result.detections.forEach(({ label, confidence, bbox }) => {
+      const [x1, y1, x2, y2] = bbox.map((value) => value * scale)
+      context.strokeRect(x1, y1, x2 - x1, y2 - y1)
+      const text = `${label} ${(confidence * 100).toFixed(0)}%`
+      context.fillRect(x1, Math.max(0, y1 - 18), context.measureText(text).width + 8, 18)
+      context.fillStyle = '#fff'
+      context.fillText(text, x1 + 4, Math.max(14, y1 - 5))
+      context.fillStyle = '#f5222d'
+    })
+  }
+  image.src = result.url
 }
 
 // ---- 提交 ----
@@ -169,4 +221,7 @@ async function handleSubmit() {
   color: #909399;
   line-height: 20px;
 }
+.detection-list { display: grid; gap: 10px; width: 100%; }
+.detection-card { display: grid; gap: 4px; }
+.detection-canvas { max-width: 100%; border: 1px solid #dcdfe6; border-radius: 4px; }
 </style>
