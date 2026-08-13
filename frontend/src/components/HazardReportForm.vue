@@ -47,6 +47,7 @@
         :limit="5"
         accept="image/jpeg,image/png,image/gif,image/webp"
         :on-exceed="handleExceed"
+        :on-remove="handleRemove"
       >
         <el-icon><Plus /></el-icon>
       </el-upload>
@@ -89,7 +90,10 @@ const fileList = ref<UploadUserFile[]>([])
 
 // ---- 表单校验规则 ----
 const rules: FormRules = {
-  title: [{ required: true, message: '请输入标题', trigger: 'blur' }],
+  title: [
+    { required: true, message: '请输入标题', trigger: 'blur' },
+    { min: 2, max: 200, message: '标题长度需在 2-200 字符之间', trigger: 'blur' },
+  ],
   level: [{ required: true, message: '请选择隐患等级', trigger: 'change' }],
   category: [{ required: true, message: '请选择隐患类别', trigger: 'change' }],
   description: [
@@ -116,6 +120,16 @@ async function uploadImage(options: UploadRequestOptions) {
 // 超过限制张数时的提示
 function handleExceed() {
   ElMessage.warning('最多上传 5 张现场照片')
+}
+
+// 删除已上传图片时，同步从 form.images 中移除对应 URL（验收标准 #8/#13）
+// 注意：自定义 http-request 下，服务端返回的 URL 在 file.response.url，
+//      而 file.url 是本地 blob 预览地址，二者不可混用。
+function handleRemove(file: UploadUserFile) {
+  const url = (file.response as { url?: string } | undefined)?.url
+  if (url) {
+    form.images = form.images.filter((img) => img !== url)
+  }
 }
 
 // ---- 提交 ----
