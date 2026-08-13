@@ -33,7 +33,15 @@ request.interceptors.response.use(
     return response.data
   },
   (error) => {
-    if (error.response?.status === 401) {
+    const status = error.response?.status
+    const url = error.config?.url || ''
+    if (status === 401 && url.includes('/auth/login')) {
+      // 登录接口 401 = 用户名或密码错误，交由调用方（Login.vue）展示
+      return Promise.reject(
+        new Error(error.response?.data?.message || '用户名或密码错误'),
+      )
+    }
+    if (status === 401) {
       localStorage.removeItem('token')
       localStorage.removeItem('userInfo')
       ElMessage.error('登录已过期，请重新登录')

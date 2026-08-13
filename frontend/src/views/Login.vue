@@ -1,14 +1,136 @@
+<script setup lang="ts">
+import { ref, reactive, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { User, Lock } from '@element-plus/icons-vue'
+import { useAuthStore } from '@/store/auth'
+
+const route = useRoute()
+const authStore = useAuthStore()
+
+const formRef = ref<FormInstance>()
+const loading = ref(false)
+
+const form = reactive({
+  username: '',
+  password: '',
+})
+
+const rules: FormRules = {
+  username: [
+    { required: true, message: '请输入用户名', trigger: 'blur' },
+    { min: 3, max: 50, message: '用户名长度 3-50 字符', trigger: 'blur' },
+  ],
+  password: [
+    { required: true, message: '请输入密码', trigger: 'blur' },
+    { min: 6, max: 128, message: '密码长度 6-128 字符', trigger: 'blur' },
+  ],
+}
+
+onMounted(() => {
+  document.title = '蜀道安全助手 - 登录'
+})
+
+async function handleLogin() {
+  if (!formRef.value) return
+  const valid = await formRef.value.validate().catch(() => false)
+  if (!valid) return
+  loading.value = true
+  try {
+    await authStore.login(
+      form.username,
+      form.password,
+      (route.query.redirect as string) || undefined,
+    )
+    ElMessage.success('登录成功')
+  } catch (error: any) {
+    // 后端业务错误已在 request.ts 拦截器弹出，这里兜底
+    ElMessage.error(error.message || '登录失败')
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
 <template>
-  <div class="login-placeholder">
-    <h2>登录</h2>
-    <el-empty description="登录页将在 §2.12 实现" />
+  <div class="login-container">
+    <el-card class="login-card">
+      <div class="login-brand">
+        <img src="@/assets/hero.png" alt="Logo" class="login-logo" />
+        <h1 class="login-title">蜀道安全助手</h1>
+        <p class="login-slogan">安全生产隐患管理平台</p>
+      </div>
+      <el-form
+        ref="formRef"
+        :model="form"
+        :rules="rules"
+        class="login-form"
+        @keyup.enter="handleLogin"
+      >
+        <el-form-item prop="username">
+          <el-input
+            v-model="form.username"
+            placeholder="用户名"
+            :prefix-icon="User"
+            size="large"
+          />
+        </el-form-item>
+        <el-form-item prop="password">
+          <el-input
+            v-model="form.password"
+            type="password"
+            placeholder="密码"
+            :prefix-icon="Lock"
+            size="large"
+            show-password
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-button
+            type="primary"
+            size="large"
+            :loading="loading"
+            class="login-btn"
+            @click="handleLogin"
+          >
+            登 录
+          </el-button>
+        </el-form-item>
+      </el-form>
+    </el-card>
   </div>
 </template>
 
 <style scoped>
-.login-placeholder {
-  margin: 60px auto;
-  max-width: 480px;
+.login-container {
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #1f3a5f 0%, #2c5f8a 100%);
+}
+.login-card {
+  width: 420px;
+  padding: 20px;
+}
+.login-brand {
   text-align: center;
+  margin-bottom: 24px;
+}
+.login-logo {
+  width: 64px;
+  height: 64px;
+}
+.login-title {
+  margin: 8px 0 4px;
+  font-size: 22px;
+}
+.login-slogan {
+  margin: 0;
+  color: #909399;
+  font-size: 14px;
+}
+.login-btn {
+  width: 100%;
 }
 </style>
