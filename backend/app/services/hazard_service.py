@@ -13,8 +13,10 @@ from typing import Optional
 from sqlalchemy import select, func, desc, asc, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from fastapi import Depends
 from dateutil.relativedelta import relativedelta
 
+from app.core.database import get_db
 from app.core.response import BizException
 from app.models.hazard import Hazard, HazardAssignment, HazardRectification, HazardReview
 from app.models.user import User
@@ -142,11 +144,11 @@ class HazardService:
         result = await self.db.execute(stmt)
         hazard = result.scalar_one_or_none()
         if not hazard:
-            raise BizException(code=4002, message="隐患不存在")
+            raise BizException(code=4002, message="隐患不存在", http_status=404)
 
         # 2. 权限控制：employee 只能查看自己上报的，admin/safety_officer 可查看全部
         if user_role == "employee" and hazard.reporter_id != user_id:
-            raise BizException(code=1003, message="无权查看该隐患详情")
+            raise BizException(code=1003, message="无权查看该隐患详情", http_status=403)
 
         # 3. 构建时间线（按时间升序）
         timeline = []
@@ -273,11 +275,11 @@ class HazardService:
         result = await self.db.execute(stmt)
         hazard = result.scalar_one_or_none()
         if not hazard:
-            raise BizException(code=4002, message="隐患不存在")
+            raise BizException(code=4002, message="隐患不存在", http_status=404)
 
         # 2. 权限校验
         if operator_role not in ("admin", "safety_officer"):
-            raise BizException(code=1003, message="只有管理员或安全员可以派单")
+            raise BizException(code=1003, message="只有管理员或安全员可以派单", http_status=403)
         if hazard.status != "pending":
             raise BizException(code=4001, message="只有待处理状态的隐患可以派单")
 
@@ -285,9 +287,9 @@ class HazardService:
         user_result = await self.db.execute(select(User).where(User.id == data.assignee_id))
         assignee = user_result.scalar_one_or_none()
         if not assignee:
-            raise BizException(code=4002, message="指定的责任人不存在")
+            raise BizException(code=4002, message="指定的责任人不存在", http_status=404)
         if assignee.role != "safety_officer":
-            raise BizException(code=1003, message="责任人必须是安全员角色")
+            raise BizException(code=1003, message="责任人必须是安全员角色", http_status=403)
 
         # 4. 创建 HazardAssignment
         assignment = HazardAssignment(
@@ -329,12 +331,12 @@ class HazardService:
         result = await self.db.execute(stmt)
         hazard = result.scalar_one_or_none()
         if not hazard:
-            raise BizException(code=4002, message="隐患不存在")
+            raise BizException(code=4002, message="隐患不存在", http_status=404)
 
         # 2. 校验当前责任人（取最新一条 assignment）
         latest_assignment = hazard.assignments[-1] if hazard.assignments else None
         if not latest_assignment or latest_assignment.assignee_id != operator_id:
-            raise BizException(code=4003, message="您不是该隐患的责任人")
+            raise BizException(code=4003, message="您不是该隐患的责任人", http_status=403)
 
         # 3. 校验状态允许整改
         if hazard.status not in ("processing", "rejected"):
@@ -370,11 +372,11 @@ class HazardService:
         result = await self.db.execute(stmt)
         hazard = result.scalar_one_or_none()
         if not hazard:
-            raise BizException(code=4002, message="隐患不存在")
+            raise BizException(code=4002, message="隐患不存在", http_status=404)
 
         # 2. 权限校验
         if operator_role not in ("admin", "safety_officer"):
-            raise BizException(code=1003, message="只有管理员或安全员可以验收")
+            raise BizException(code=1003, message="只有管理员或安全员可以验收", http_status=403)
         if hazard.status != "reviewing":
             raise BizException(code=4001, message="只有待验收状态的隐患可以验收")
 
@@ -476,6 +478,6 @@ class HazardService:
 
 
 # ---- 依赖注入 ----
-def get_hazard_service(db: AsyncSession):
-    """HazardService 依赖注入工厂函数。"""
+async def get_hazard_service(db: AsyncSession = Depends(get_db)) -> HazardService:
+    """HazardService 依赖注入工厂函数（依赖 get_db 获取数据库会话）。"""
     return HazardService(db)
