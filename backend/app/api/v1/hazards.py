@@ -27,7 +27,7 @@ router = APIRouter()
 
 
 # H01：隐患上报
-@router.post("/", status_code=status.HTTP_201_CREATED, summary="隐患上报")
+@router.post("", status_code=status.HTTP_201_CREATED, summary="隐患上报")
 async def create_hazard(
     data: HazardCreate,
     service: HazardService = Depends(get_hazard_service),
@@ -59,7 +59,7 @@ async def create_hazard(
 
 
 # H02：隐患列表（分页+筛选+排序）
-@router.get("/", summary="隐患列表（分页+筛选+权限）")
+@router.get("", summary="隐患列表（分页+筛选+权限）")
 async def list_hazards(
     status: str | None = Query(None, description="隐患状态"),
     level: str | None = Query(None, description="隐患等级"),

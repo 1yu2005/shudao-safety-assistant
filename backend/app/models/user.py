@@ -52,7 +52,13 @@ class User(Base):
 
     # 关系
     reported_hazards = relationship("Hazard", back_populates="reporter")
-    assigned_hazards = relationship("HazardAssignment", back_populates="assignee")
+    assignments_given = relationship(
+        "HazardAssignment", back_populates="assigner", foreign_keys="HazardAssignment.assigner_id"
+    )
+    assigned_hazards = relationship(
+        "HazardAssignment", back_populates="assignee", foreign_keys="HazardAssignment.assignee_id"
+    )
+    rectifications = relationship("HazardRectification", back_populates="user")
     reviews_given = relationship("HazardReview", back_populates="reviewer")
 
     def __repr__(self) -> str:

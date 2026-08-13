@@ -136,8 +136,9 @@ class HazardService:
             .where(Hazard.id == hazard_id)
             .options(
                 selectinload(Hazard.reporter),
+                selectinload(Hazard.assignments).selectinload(HazardAssignment.assigner),
                 selectinload(Hazard.assignments).selectinload(HazardAssignment.assignee),
-                selectinload(Hazard.rectifications),
+                selectinload(Hazard.rectifications).selectinload(HazardRectification.user),
                 selectinload(Hazard.reviews).selectinload(HazardReview.reviewer),
             )
         )
@@ -164,21 +165,22 @@ class HazardService:
         # 节点 2：派单（取最新的 assignment）
         if hazard.assignments:
             latest_assign = sorted(hazard.assignments, key=lambda a: a.assigned_at)[-1]
+            assigner_name = latest_assign.assigner.real_name if latest_assign.assigner else "未知"
+            assignee_name = latest_assign.assignee.real_name if latest_assign.assignee else "未知"
             timeline.append(TimelineItem.model_validate({
                 "type": "派单",
-                "operator_name": latest_assign.assignee.real_name if latest_assign.assignee else "未知",
-                "content": f"派单给 {latest_assign.assignee.real_name if latest_assign.assignee else '未知'}",
+                "operator_name": assigner_name,
+                "content": f"派单给 {assignee_name}",
                 "timestamp": latest_assign.assigned_at,
                 "extra": {"deadline": latest_assign.deadline.isoformat()},
             }))
 
         # 节点 3：整改（所有 rectification 按时间排序）
         for rect in sorted(hazard.rectifications, key=lambda r: r.submitted_at):
-            # 由于 HazardRectification 模型没有关联 User，暂时用"未知"作为 operator_name
-            operator_name = "未知"  # 后续可考虑通过查询 rectification 时关联 User 获取
+            rectifier_name = rect.user.real_name if rect.user else "未知"
             timeline.append(TimelineItem.model_validate({
                 "type": "整改",
-                "operator_name": operator_name,
+                "operator_name": rectifier_name,
                 "content": f"提交了整改反馈",
                 "timestamp": rect.submitted_at,
                 "extra": {"description": rect.description, "has_images": bool(rect.images)},
@@ -231,7 +233,7 @@ class HazardService:
                 "description": latest_rect[0].description,
                 "images": latest_rect[0].images or [],
                 "submitted_at": latest_rect[0].submitted_at,
-                "operator_name": "未知",  # 需关联 User 获取真实姓名
+                "operator_name": latest_rect[0].user.real_name if latest_rect[0].user else "未知",
             })
             if latest_rect else None
         )
@@ -294,6 +296,7 @@ class HazardService:
         # 4. 创建 HazardAssignment
         assignment = HazardAssignment(
             hazard_id=hazard_id,
+            assigner_id=operator_id,
             assignee_id=data.assignee_id,
             deadline=data.deadline,
         )
@@ -333,18 +336,19 @@ class HazardService:
         if not hazard:
             raise BizException(code=4002, message="隐患不存在", http_status=404)
 
-        # 2. 校验当前责任人（取最新一条 assignment）
+        # 2. 校验状态允许整改（未派单/已闭环等状态禁止整改 → 4001）
+        if hazard.status not in ("processing", "rejected"):
+            raise BizException(code=4001, message="当前状态不允许整改反馈")
+
+        # 3. 校验当前责任人（取最新一条 assignment）
         latest_assignment = hazard.assignments[-1] if hazard.assignments else None
         if not latest_assignment or latest_assignment.assignee_id != operator_id:
             raise BizException(code=4003, message="您不是该隐患的责任人", http_status=403)
 
-        # 3. 校验状态允许整改
-        if hazard.status not in ("processing", "rejected"):
-            raise BizException(code=4001, message="当前状态不允许整改反馈")
-
         # 4. 创建整改记录
         rectification = HazardRectification(
             hazard_id=hazard_id,
+            user_id=operator_id,
             description=data.description,
             images=data.images or [],
         )

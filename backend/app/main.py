@@ -68,16 +68,22 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-        # 根据 HTTP 状态码映射业务码
+        # 根据 HTTP 状态码映射业务码与提示语
         http_code_map = {
             404: 2001,  # 资源不存在
             405: 1001,  # 方法不允许 → 归入参数类错误
             422: 1001,  # Pydantic 校验失败 → 参数校验错误
         }
+        message_map = {
+            404: "资源不存在",
+            405: "方法不允许",
+        }
         biz_code = http_code_map.get(exc.status_code, 5000)
+        # 404/405 使用友好中文提示，422 保留 Pydantic 校验详情
+        message = message_map.get(exc.status_code, str(exc.detail))
         return JSONResponse(
             status_code=exc.status_code,
-            content={"code": biz_code, "message": str(exc.detail), "data": None},
+            content={"code": biz_code, "message": message, "data": None},
         )
 
     @app.exception_handler(Exception)
@@ -94,7 +100,6 @@ def create_app() -> FastAPI:
         return {"status": "ok", "version": "0.1.0"}
 
     # ---------- 静态文件挂载（上传图片访问） ----------
-    # 必须在 catch_all 404 路由之前注册，否则 /uploads/* 会被拦截
     import os as _os
 
     from fastapi.staticfiles import StaticFiles
@@ -112,14 +117,6 @@ def create_app() -> FastAPI:
     app.include_router(upload.router, prefix="/api/v1/upload", tags=["文件上传"])
     app.include_router(hazards.router, prefix="/api/v1/hazards", tags=["隐患管理"])
     app.include_router(users.router, prefix="/api/v1/users", tags=["用户"])
-
-    # ---------- 统一 404 响应 ----------
-    @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])
-    async def catch_all_not_found(request: Request, full_path: str):
-        return JSONResponse(
-            status_code=404,
-            content={"code": 2001, "message": "资源不存在", "data": None},
-        )
 
     # ---------- 生命周期事件 ----------
     @app.on_event("startup")

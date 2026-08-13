@@ -79,6 +79,9 @@ class HazardAssignment(Base):
     hazard_id: Mapped[int] = mapped_column(
         ForeignKey("hazards.id"), nullable=False, index=True, comment="隐患 ID"
     )
+    assigner_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True, comment="派单人 ID"
+    )
     assignee_id: Mapped[int] = mapped_column(
         ForeignKey("users.id"), nullable=False, index=True, comment="责任人 ID"
     )
@@ -89,7 +92,14 @@ class HazardAssignment(Base):
 
     # 关系
     hazard = relationship("Hazard", back_populates="assignments")
-    assignee = relationship("User", back_populates="assigned_hazards")
+    assigner = relationship(
+        "User", back_populates="assignments_given",
+        foreign_keys="HazardAssignment.assigner_id",
+    )
+    assignee = relationship(
+        "User", back_populates="assigned_hazards",
+        foreign_keys="HazardAssignment.assignee_id",
+    )
 
 
 class HazardRectification(Base):
@@ -100,6 +110,9 @@ class HazardRectification(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     hazard_id: Mapped[int] = mapped_column(
         ForeignKey("hazards.id"), nullable=False, index=True, comment="隐患 ID"
+    )
+    user_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True, comment="整改人 ID"
     )
     description: Mapped[str] = mapped_column(
         Text, nullable=False, comment="整改措施描述"
@@ -113,6 +126,7 @@ class HazardRectification(Base):
 
     # 关系
     hazard = relationship("Hazard", back_populates="rectifications")
+    user = relationship("User", back_populates="rectifications")
 
 
 class HazardReview(Base):
