@@ -32,8 +32,10 @@ class Settings(BaseSettings):
 
     # ---------- LLM ----------
     DASHSCOPE_API_KEY: str = ""  # 通义千问 API Key（Day 4 前替换为真实值）
+    DASHSCOPE_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"  # 通义千问 API 端点
     LLM_MODEL: str = "qwen-plus"  # 主模型名
     ZHIPUAI_API_KEY: Optional[str] = None  # 智谱 GLM API Key（备用模型）
+    ZHIPUAI_BASE_URL: str = "https://open.bigmodel.cn/api/paas/v4/chat/completions"  # 智谱 GLM API 端点
     LLM_BACKUP_MODEL: Optional[str] = None  # 备用模型名，主模型不可用时降级
 
     # ---------- Embedding & Reranker ----------
