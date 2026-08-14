@@ -1,0 +1,80 @@
+"""
+混合检索 + RRF 融合 + Reranker 精排
+- 双路召回：向量（语义）+ BM25（关键词）
+- RRF（Reciprocal Rank Fusion）融合算法
+- BGE Reranker 深度重排
+- 阈值过滤：score >= 0.3
+"""
+
+import jieba
+from typing import List, Dict
+from rank_bm25 import BM25Okapi
+
+from app.rag import get_embedding_model, get_reranker_model
+from app.rag.vector_store import vector_store
+
+RRF_K = 60        # RRF 平滑常数
+SCORE_THRESHOLD = 0.3
+
+
+class HybridRetriever:
+    """双路召回 + RRF 融合 + Reranker 精排。
+    类比：先广撒网（向量）再精准点射（关键词），最后由专家（Reranker）拍板。"""
+
+    def __init__(self, chunks: List[dict] = None):
+        # BM25 基于内存 chunk 构建，与向量库共用 chunk_id 关联
+        self.chunks = chunks or []
+        self.bm25 = None
+        if self.chunks:
+            self._build_bm25()
+
+    def _build_bm25(self):
+        """用 jieba 分词后的 chunk 构建 BM25 索引。"""
+        tokenized = [list(jieba.cut(c["text"])) for c in self.chunks]
+        self.bm25 = BM25Okapi(tokenized)
+
+    # ---------- 双路召回 ----------
+    def _vector_search(self, query: str, top_k: int = 20) -> List[dict]:
+        q_emb = get_embedding_model().embed_query(query)
+        return vector_store.search(q_emb, top_k=top_k)
+
+    def _bm25_search(self, query: str, top_k: int = 5) -> List[dict]:
+        if self.bm25 is None:
+            return []
+        q_tokens = list(jieba.cut(query))
+        scores = self.bm25.get_scores(q_tokens)
+        # 取分数最高的 top_k 个 chunk 索引
+        top_idx = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:top_k]
+        return [{"chunk_id": self.chunks[i]["chunk_id"], "content": self.chunks[i]["text"],
+                 "metadata": self.chunks[i]["metadata"]} for i in top_idx]
+
+    # ---------- RRF 融合 ----------
+    def _rrf(self, *result_lists: List[dict], k: int = RRF_K) -> List[dict]:
+        """多路结果按 RRF 融合：score = Σ 1/(k + rank)。
+        两条路都召回的文档会得到更高融合分，实现「交叉印证」。"""
+        fused: Dict[str, dict] = {}
+        for results in result_lists:
+            for rank, doc in enumerate(results):
+                cid = doc["chunk_id"]
+                if cid not in fused:
+                    fused[cid] = {**doc, "_rrf": 0.0}
+                fused[cid]["_rrf"] += 1.0 / (k + rank + 1)
+        ranked = sorted(fused.values(), key=lambda d: d["_rrf"], reverse=True)
+        return ranked
+
+    # ---------- 对外主接口 ----------
+    def retrieve(self, query: str, top_k: int = 5) -> List[dict]:
+        """完整流水线：召回 -> 融合 -> 精排 -> 阈值过滤。"""
+        vector_hits = self._vector_search(query, top_k=20)
+        bm25_hits = self._bm25_search(query, top_k=5)
+
+        fused = self._rrf(vector_hits, bm25_hits, k=RRF_K)[:10]
+
+        reranked = get_reranker_model().rerank(query, fused, top_k=top_k)
+
+        # 阈值过滤：Reranker 分数低于 0.3 的片段视为噪声
+        return [d for d in reranked if d.get("score", 0) >= SCORE_THRESHOLD]
+
+
+# 模块级单例（chunks 由启动流程注入，见 4.12 联调）
+retriever = HybridRetriever()

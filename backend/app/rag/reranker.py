@@ -6,20 +6,27 @@ BGE Reranker 模型封装
 """
 
 from typing import List, Dict
+
+import torch
 from sentence_transformers import CrossEncoder
 
 from app.core.config import settings
 
 DEFAULT_RERANKER_PATH = settings.RERANKER_MODEL_PATH   # 从 .env 读取，避免硬编码
 
+def _auto_device() -> str:
+    """自动探测推理设备：有 CUDA 用 GPU，否则退回 CPU。"""
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
 class BGEReranker:
     """BGE-reranker-base 的 Cross-Encoder 封装。
     类比：向量检索是「海选」，Reranker 是「评委逐一点评打分」。"""
 
     def __init__(self, model_path: str = DEFAULT_RERANKER_PATH,
-                 device: str = "cuda", batch_size: int = 8):
+                 device: str = None, batch_size: int = 8):
         if not model_path:
             raise ValueError("RERANKER_MODEL_PATH 未配置，请在 .env 中设置 BGE 重排模型本地路径")
+        device = device or _auto_device()
         self.model = CrossEncoder(model_path, device=device)
         self.batch_size = batch_size
 
