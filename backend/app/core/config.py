@@ -1,7 +1,5 @@
 """应用配置管理 — 基于 pydantic-settings，自动从 .env 加载。"""
 
-from typing import Optional
-
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings
 
@@ -35,12 +33,12 @@ class Settings(BaseSettings):
     JWT_EXPIRE_HOURS: int = 24  # Token 有效期（小时），登录响应中的 expires_in 由它计算
 
     # ---------- LLM ----------
-    DASHSCOPE_API_KEY: str = ""  # 通义千问 API Key（Day 4 前替换为真实值）
+    DASHSCOPE_API_KEY: str = ""  # 通义千问 qwen-plus API Key（主模型）
     DASHSCOPE_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"  # 通义千问 API 端点
     LLM_MODEL: str = "qwen-plus"  # 主模型名
-    ZHIPUAI_API_KEY: Optional[str] = None  # 智谱 GLM API Key（备用模型）
-    ZHIPUAI_BASE_URL: str = "https://open.bigmodel.cn/api/paas/v4/chat/completions"  # 智谱 GLM API 端点
-    LLM_BACKUP_MODEL: Optional[str] = None  # 备用模型名，主模型不可用时降级
+    QWEN_FLASH_API_KEY: str = ""  # qwen-flash API Key（备用模型，aigc-api 聚合端点）
+    QWEN_FLASH_BASE_URL: str = "https://aigc-api.aitoolcore.com/api/v1"  # qwen-flash API 端点
+    LLM_BACKUP_MODEL: str = "qwen-flash"  # 备用模型名，主模型不可用时降级
 
     # ---------- 隐患识别 VLM ----------
     VLM_API_KEY: str = ""  # 视觉大模型 API Key（隐患识别）
