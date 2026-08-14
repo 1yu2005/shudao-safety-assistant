@@ -76,7 +76,7 @@
 
     <!-- 上报隐患弹窗 -->
     <el-dialog v-model="reportDialogVisible" title="上报隐患" width="640px" append-to-body>
-      <HazardReportForm @close="onReportClosed" />
+      <HazardReportForm :prefill="prefillSuggestion" @close="onReportClosed" />
     </el-dialog>
   </div>
 </template>
@@ -84,16 +84,24 @@
 <script setup lang="ts">
 // 隐患列表页：Composition API + Element Plus + Pinia
 import { reactive, ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { getHazardList, type HazardListItem } from '@/api/hazards'
 import HazardReportForm from '@/components/HazardReportForm.vue'
 
 const router = useRouter()
+const route = useRoute()
 
 // ---- 状态 ----
 const items = ref<HazardListItem[]>([])
 const loading = ref(false)
 const reportDialogVisible = ref(false)
+// 一键转上报的预填建议（隐患识别页通过 sessionStorage 传递）
+const prefillSuggestion = ref<{
+  title?: string
+  description?: string
+  level?: string
+  category?: string
+} | null>(null)
 
 // 筛选条件（初始为空字符串 = 全部）
 const filters = reactive({
@@ -203,8 +211,23 @@ function onReportClosed() {
   fetchList()
 }
 
-// 页面挂载后加载数据
-onMounted(fetchList)
+// 页面挂载后加载数据；若从隐患识别页「一键转上报」进入，则读取预填建议并打开上报弹窗
+onMounted(() => {
+  fetchList()
+  if (route.query.report === '1') {
+    const raw = sessionStorage.getItem('recognition_suggestion')
+    if (raw) {
+      try {
+        prefillSuggestion.value = JSON.parse(raw)
+        reportDialogVisible.value = true
+      } catch (e) {
+        console.warn('解析识别预填建议失败', e)
+      } finally {
+        sessionStorage.removeItem('recognition_suggestion')
+      }
+    }
+  }
+})
 </script>
 
 <style scoped>

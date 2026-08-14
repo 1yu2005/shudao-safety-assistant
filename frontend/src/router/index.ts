@@ -26,6 +26,7 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: 'hazards', name: 'HazardList', component: () => import('@/views/HazardList.vue'), meta: { requiresAuth: true } },
       { path: 'hazards/:id', name: 'HazardDetail', component: () => import('@/views/HazardDetail.vue'), meta: { requiresAuth: true } },
+      { path: 'recognition', name: 'HazardRecognition', component: () => import('@/views/HazardRecognition.vue'), meta: { requiresAuth: true } },
       { path: 'ai', name: 'AIChat', component: () => import('@/views/AIChat.vue'), meta: { requiresAuth: true } },
       { path: 'ppt', name: 'PptWorkshop', component: () => import('@/views/PptWorkshop.vue'), meta: { requiresAuth: true } },
     ],

@@ -1,9 +1,17 @@
 """YOLOv8 隐患图片检测服务，模型按需单例加载。"""
 
+import os
 from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
+
+# ultralytics 默认将配置写入 %APPDATA%\Ultralytics，受限环境（沙箱/无写权限）
+# 下会因拒绝访问而导入失败。此处重定向到项目内可写目录（8.x 使用 YOLO_CONFIG_DIR）。
+_config_dir = os.getenv("YOLO_CONFIG_DIR") or str(Path(__file__).resolve().parents[2] / ".ultralytics")
+os.environ["YOLO_CONFIG_DIR"] = _config_dir
+os.environ["ULTRALYTICS_DIR"] = _config_dir
+os.makedirs(_config_dir, exist_ok=True)
 
 _model: Any | None = None
 

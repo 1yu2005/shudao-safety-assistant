@@ -21,6 +21,7 @@ function handleLogout() {
     <el-aside width="200px">
       <el-menu :default-active="route.path" router class="main-menu">
         <el-menu-item index="/hazards">隐患管理</el-menu-item>
+        <el-menu-item index="/recognition">隐患识别</el-menu-item>
         <el-menu-item index="/ai">AI 助手</el-menu-item>
         <el-menu-item index="/ppt">PPT 工坊</el-menu-item>
       </el-menu>

@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     ZHIPUAI_BASE_URL: str = "https://open.bigmodel.cn/api/paas/v4/chat/completions"  # 智谱 GLM API 端点
     LLM_BACKUP_MODEL: Optional[str] = None  # 备用模型名，主模型不可用时降级
 
+    # ---------- 隐患识别 VLM ----------
+    VLM_API_KEY: str = ""  # 视觉大模型 API Key（隐患识别）
+    VLM_BASE_URL: str = "https://open.bigmodel.cn/api/paas/v4"  # 视觉大模型 OpenAI 兼容端点
+    VLM_MODEL: str = "glm-4.6v"  # 视觉大模型名（可切换 glm-4v / glm-4v-flash）
+    VLM_MIN_CONFIDENCE: float = 0.5  # 仅对 YOLO 置信度 ≥ 该阈值的框调用 VLM
+    VLM_TIMEOUT_SECONDS: int = 30  # VLM 调用超时（秒）
+
     # ---------- Embedding & Reranker ----------
     EMBEDDING_MODEL_PATH: str = ""  # BGE 向量模型本地路径（Day 4 加载）
     RERANKER_MODEL_PATH: str = ""  # BGE 重排模型本地路径（Day 4 加载）
