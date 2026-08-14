@@ -1,0 +1,118 @@
+"""
+AI 对话 SSE 流式 API 与反馈 API。
+
+端点：
+- POST /api/v1/ai/chat/{session_id}       发起对话，SSE 流式返回（token/done/error 事件）
+- POST /api/v1/ai/feedback/{message_id}   消息点赞/点踩（feedback=1/0）
+
+SSE 协议：
+- event: token → data: {"content": "..."}
+- event: done  → data: {"message_id": N, "sources": [...]}
+- event: error → data: {"message": "..."}
+
+安全约定：
+- 会话/消息归属校验，越权返回 404（不泄露存在性）
+"""
+import json
+from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.core.response import success_response, BizException
+from app.models.user import User
+from app.models.chat import ChatSession, ChatMessage
+from app.rag.retriever import retriever
+from app.services.chat_service import stream_chat, build_messages
+
+router = APIRouter(prefix="/ai", tags=["AI对话"])
+
+
+def _sse(event: str, payload: dict) -> str:
+    """把一条事件序列化为 SSE 帧：event 行 + data 行 + 空行。"""
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+@router.post("/chat/{session_id}")
+async def chat(session_id: int, body: dict, db: AsyncSession = Depends(get_db),
+               user: User = Depends(get_current_user)):
+    """发起对话，SSE 流式返回。"""
+    # 懒加载关系在异步下会报 MissingGreenlet，需 selectinload 预加载 messages
+    result = await db.execute(
+        select(ChatSession)
+        .options(selectinload(ChatSession.messages))
+        .where(ChatSession.id == session_id))
+    session = result.scalar_one_or_none()
+    if session is None or session.user_id != user.id:
+        raise BizException(code=5001, message="会话不存在", http_status=404)
+
+    user_content = body.get("message", "").strip()
+    if not user_content:
+        raise BizException(code=5003, message="消息不能为空", http_status=422)
+
+    # 历史消息（最近 5 轮，4.8 内部再压缩）
+    history = [{"role": m.role, "content": m.content} for m in session.messages]
+
+    # 检索：从知识库召回相关片段（重活在进入流式前完成，避免阻塞事件循环）
+    retrieved = retriever.retrieve(user_content, top_k=5)
+
+    # 组装 messages（System + 历史 + 资料）
+    messages = build_messages(history, user_content, retrieved)
+
+    async def generate():
+        """SSE 生成器：先存用户消息，再流式产出 assistant 回复。"""
+        try:
+            # 1. 落库用户消息
+            user_msg = ChatMessage(session_id=session.id, role="user", content=user_content)
+            db.add(user_msg)
+            await db.commit()
+
+            # 2. 流式产出 token
+            collected = []
+            async for token in stream_chat(messages):
+                collected.append(token)
+                yield _sse("token", {"content": token})
+
+            # 3. 落库 assistant 消息，携带来源
+            full_answer = "".join(collected)
+            sources = [d.get("metadata", {}) for d in retrieved]
+            asst_msg = ChatMessage(session_id=session.id, role="assistant",
+                                   content=full_answer, sources=sources)
+            db.add(asst_msg)
+            await db.commit()
+            await db.refresh(asst_msg)
+
+            yield _sse("done", {"message_id": asst_msg.id, "sources": sources})
+        except Exception as e:
+            yield _sse("error", {"message": str(e)})
+
+    return StreamingResponse(generate(), media_type="text/event-stream")
+
+
+@router.post("/feedback/{message_id}")
+async def feedback(message_id: int, body: dict, db: AsyncSession = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    """消息点赞/点踩（feedback=1 赞，0 踩）。"""
+    # selectinload 预加载 session，供归属校验
+    result = await db.execute(
+        select(ChatMessage)
+        .options(selectinload(ChatMessage.session))
+        .where(ChatMessage.id == message_id))
+    msg = result.scalar_one_or_none()
+    if msg is None:
+        raise BizException(code=5002, message="消息不存在", http_status=404)
+
+    # 校验消息归属（通过会话归属链）
+    if msg.session.user_id != user.id:
+        raise BizException(code=5002, message="消息不存在", http_status=404)
+
+    val = body.get("feedback")
+    if val not in (1, 0):
+        raise BizException(code=5005, message="feedback 仅支持 1（赞）或 0（踩）", http_status=422)
+
+    msg.feedback = val
+    await db.commit()
+    return success_response(data={"message_id": message_id, "feedback": val})
