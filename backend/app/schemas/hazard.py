@@ -4,12 +4,12 @@
 包含：
 - 枚举类：HazardLevel / HazardCategory / HazardStatus
 - 请求 Schema：HazardCreate / HazardAssignRequest / RectificationSubmitRequest / ReviewSubmitRequest / HazardListQuery
-- 响应 Schema：HazardListItem / HazardListResponse / HazardResponse / TimelineItem / RectificationResponse / ReviewResponse / HazardDetailResponse / HazardAssignResponse / StatsResponse
+- 响应 Schema：HazardListItem / HazardResponse / TimelineItem / RectificationResponse / ReviewResponse / HazardDetailResponse / HazardAssignResponse / StatsResponse
 
 所有响应 Schema 使用 model_config = {"from_attributes": True}，支持从 SQLAlchemy ORM 对象直接序列化。
 """
 from enum import Enum
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -60,23 +60,6 @@ class HazardCreate(BaseModel):
         return v.strip()
 
 
-class HazardUpdate(BaseModel):
-    """更新隐患基本信息请求 Schema（不含状态变更）。"""
-    title: Optional[str] = Field(None, min_length=2, max_length=200)
-    description: Optional[str] = Field(None, min_length=10)
-    location: Optional[str] = Field(None, max_length=200)
-
-    @field_validator("title")
-    @classmethod
-    def title_strip(cls, v: Optional[str]) -> Optional[str]:
-        return v.strip() if v else v
-
-    @field_validator("description")
-    @classmethod
-    def description_strip(cls, v: Optional[str]) -> Optional[str]:
-        return v.strip() if v else v
-
-
 class HazardAssignRequest(BaseModel):
     """派单请求 Schema。"""
     assignee_id: int = Field(..., gt=0, description="责任人用户 ID")
@@ -85,7 +68,6 @@ class HazardAssignRequest(BaseModel):
     @field_validator("deadline")
     @classmethod
     def deadline_must_be_future(cls, v: datetime) -> datetime:
-        from datetime import datetime, timezone
         now = datetime.now(timezone.utc)
         if v.replace(tzinfo=None) <= now.replace(tzinfo=None):
             raise ValueError("截止日期必须晚于当前时间")
@@ -167,14 +149,6 @@ class HazardListItem(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
-
-
-class HazardListResponse(BaseModel):
-    """隐患分页列表响应 Schema。"""
-    items: List[HazardListItem]
-    total: int
-    page: int
-    page_size: int
 
 
 class HazardResponse(BaseModel):

@@ -1,4 +1,4 @@
-"""依赖注入 — get_current_user + require_role 工厂函数。"""
+"""依赖注入 — get_current_user（JWT 解析 + 黑名单 + 查库 + 状态校验）。"""
 
 from typing import Optional
 
@@ -28,7 +28,7 @@ async def get_current_user(
     ② decode_access_token(token)（无效/过期 → 401）
     ③ 提取 payload["sub"] 即 user_id
     ④ Redis 黑名单检查（Token 是否已登出 → 401）
-    ⑤ db.query(User).filter_by(id=user_id).first()（用户不存在 → 401）
+    ⑤ select(User).where(User.id == user_id)（用户不存在 → 401）
     ⑥ 检查 user.is_active（禁用 → 403）
     """
 
@@ -65,24 +65,3 @@ async def get_current_user(
         raise BizException(code=1003, message="账号已被禁用", http_status=403)
 
     return user
-
-
-def require_role(*roles: str):
-    """
-    角色校验依赖工厂。
-    用法：
-        @router.get("/admin-only")
-        async def admin_endpoint(
-            current_user: User = Depends(require_role("admin"))
-        ):
-            ...
-    """
-
-    async def role_checker(
-        current_user: User = Depends(get_current_user),
-    ) -> User:
-        if current_user.role not in roles:
-            raise BizException(code=1003, message="权限不足", http_status=403)
-        return current_user
-
-    return role_checker

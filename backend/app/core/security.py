@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-from jose import JWTError, ExpiredSignatureError, jwt
+from jose import JWTError, jwt
 from passlib.context import CryptContext
 
 from app.core.config import settings
@@ -53,5 +53,5 @@ def decode_access_token(token: str) -> dict | None:
             algorithms=[settings.JWT_ALGORITHM],
         )
         return payload
-    except (JWTError, ExpiredSignatureError):
+    except JWTError:
         return None

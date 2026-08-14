@@ -307,7 +307,6 @@ class HazardService:
 
         # 5. 更新隐患状态
         hazard.status = "processing"
-        hazard.updated_at = func.now()
 
         await self.db.commit()
 
@@ -363,7 +362,6 @@ class HazardService:
 
         # 5. 更新隐患状态
         hazard.status = "reviewing"
-        hazard.updated_at = func.now()
 
         await self.db.commit()
         await self.db.refresh(rectification)  # 回填 id / submitted_at
@@ -409,7 +407,6 @@ class HazardService:
             hazard.status = "closed"
         else:  # rejected
             hazard.status = "rejected"
-        hazard.updated_at = func.now()
 
         await self.db.commit()
         await self.db.refresh(review)  # 回填 id / reviewed_at

@@ -69,15 +69,3 @@ class UserInfo(BaseModel):
     real_name: str
     role: str
     department: str | None = None
-
-
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    expires_in: int
-    user: UserInfo
-
-
-class MessageResponse(BaseModel):
-    message: str
-    detail: str | None = None

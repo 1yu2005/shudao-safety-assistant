@@ -27,8 +27,6 @@ class Settings(BaseSettings):
     # ---------- JWT 认证 ----------
     # 兼容 Day1 已使用的 JWT_SECRET，同时在代码中统一使用 JWT_SECRET_KEY。
     JWT_SECRET_KEY: str = Field("", validation_alias=AliasChoices("JWT_SECRET_KEY", "JWT_SECRET"))
-    YOLO_MODEL_PATH: str = "yolov8n.pt"
-    YOLO_CONFIDENCE: float = 0.25
     JWT_ALGORITHM: str = "HS256"  # JWT 签名算法
     JWT_EXPIRE_HOURS: int = 24  # Token 有效期（小时），登录响应中的 expires_in 由它计算
 
@@ -40,7 +38,9 @@ class Settings(BaseSettings):
     QWEN_FLASH_BASE_URL: str = "https://aigc-api.aitoolcore.com/api/v1"  # qwen-flash API 端点
     LLM_BACKUP_MODEL: str = "qwen-flash"  # 备用模型名，主模型不可用时降级
 
-    # ---------- 隐患识别 VLM ----------
+    # ---------- 隐患识别（YOLO + VLM） ----------
+    YOLO_MODEL_PATH: str = "yolov8n.pt"  # YOLO 目标检测模型权重路径
+    YOLO_CONFIDENCE: float = 0.25  # YOLO 检测置信度阈值
     VLM_API_KEY: str = ""  # 视觉大模型 API Key（隐患识别）
     VLM_BASE_URL: str = "https://open.bigmodel.cn/api/paas/v4"  # 视觉大模型 OpenAI 兼容端点
     VLM_MODEL: str = "glm-4.6v"  # 视觉大模型名（可切换 glm-4v / glm-4v-flash）
