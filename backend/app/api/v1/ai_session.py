@@ -1,0 +1,91 @@
+"""
+AI 会话管理 API — 创建、列表、消息查看、重命名、删除。
+
+端点（全部需登录态，{session_id} 操作校验归属）：
+- POST   /api/v1/ai/sessions                    创建新会话
+- GET    /api/v1/ai/sessions                    会话列表（最近活跃在前）
+- GET    /api/v1/ai/sessions/{id}/messages      查看会话全部消息
+- PATCH  /api/v1/ai/sessions/{id}               重命名会话标题
+- DELETE /api/v1/ai/sessions/{id}               删除会话（级联删消息）
+
+安全约定：越权访问他人会话统一返回 404（不泄露会话存在性）。
+"""
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.core.response import success_response, BizException
+from app.models.user import User
+from app.models.chat import ChatSession, ChatMessage
+from app.schemas.chat import SessionOut, MessageOut
+
+router = APIRouter(prefix="/ai/sessions", tags=["AI会话"])
+
+
+async def _get_owned_session(session_id: int, user: User, db: AsyncSession) -> ChatSession:
+    """按 ID 取会话并校验归属，越权直接 404（不暴露会话存在性）。"""
+    result = await db.execute(select(ChatSession).where(ChatSession.id == session_id))
+    s = result.scalar_one_or_none()
+    if s is None or s.user_id != user.id:
+        raise BizException(code=5001, message="会话不存在", http_status=404)
+    return s
+
+
+@router.post("", status_code=201)
+async def create_session(db: AsyncSession = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    """创建新会话，标题默认「新对话」。"""
+    s = ChatSession(user_id=user.id, title="新对话")
+    db.add(s)
+    await db.commit()
+    await db.refresh(s)
+    return success_response(data=SessionOut.model_validate(s).model_dump())
+
+
+@router.get("")
+async def list_sessions(db: AsyncSession = Depends(get_db),
+                        user: User = Depends(get_current_user)):
+    """查询当前用户的会话列表，按最后活跃时间降序。"""
+    stmt = (
+        select(ChatSession)
+        .where(ChatSession.user_id == user.id)
+        .order_by(ChatSession.updated_at.desc())     # 最近活跃在前
+    )
+    result = await db.execute(stmt)
+    sessions = result.scalars().all()
+    return success_response(data=[SessionOut.model_validate(s).model_dump() for s in sessions])
+
+
+@router.get("/{session_id}/messages")
+async def list_messages(session_id: int, db: AsyncSession = Depends(get_db),
+                        user: User = Depends(get_current_user)):
+    """查看某会话全部消息（按创建时间正序）。"""
+    s = await _get_owned_session(session_id, user, db)
+    # relationship 未设 order_by 时按主键序返回，即创建顺序
+    return success_response(data=[MessageOut.model_validate(m).model_dump() for m in s.messages])
+
+
+@router.patch("/{session_id}")
+async def rename_session(session_id: int, payload: dict, db: AsyncSession = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    """重命名会话标题，空标题返回 422。"""
+    s = await _get_owned_session(session_id, user, db)
+    new_title = payload.get("title", "").strip()
+    if not new_title:
+        raise BizException(code=5004, message="标题不能为空", http_status=422)
+    s.title = new_title
+    await db.commit()
+    await db.refresh(s)
+    return success_response(data=SessionOut.model_validate(s).model_dump())
+
+
+@router.delete("/{session_id}")
+async def delete_session(session_id: int, db: AsyncSession = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    """删除会话（级联删除其下所有消息）。"""
+    s = await _get_owned_session(session_id, user, db)
+    await db.delete(s)                                    # cascade 自动删消息
+    await db.commit()
+    return success_response(data={"deleted": True})

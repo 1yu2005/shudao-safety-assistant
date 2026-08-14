@@ -119,12 +119,13 @@ def create_app() -> FastAPI:
     )
 
     # ---------- 路由注册 ----------
-    from app.api.v1 import ai, auth, upload, hazards, users, recognition
+    from app.api.v1 import ai, auth, upload, hazards, users, recognition, ai_session
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["认证"])
     app.include_router(upload.router, prefix="/api/v1/upload", tags=["文件上传"])
     app.include_router(hazards.router, prefix="/api/v1/hazards", tags=["隐患管理"])
     app.include_router(users.router, prefix="/api/v1/users", tags=["用户"])
     app.include_router(ai.router, prefix="/api/v1/ai", tags=["AI 能力"])
+    app.include_router(ai_session.router, prefix="/api/v1", tags=["AI 会话"])
     app.include_router(recognition.router, prefix="/api/v1/recognition", tags=["隐患识别"])
 
     # ---------- 生命周期事件 ----------
