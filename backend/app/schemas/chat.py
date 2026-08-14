@@ -66,12 +66,11 @@ class FeedbackIn(BaseModel):
 
 
 class SessionListItem(BaseModel):
-    """会话列表项（精简版）响应 Schema。"""
+    """会话列表项（精简版）响应 Schema，不含 messages 避免无谓关联查询。"""
     id: int
     title: str
     created_at: datetime
     updated_at: datetime
-    message_count: int = 0  # 该会话的消息数（列表页展示用）
 
     model_config = {"from_attributes": True}
 

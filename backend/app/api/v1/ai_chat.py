@@ -108,9 +108,7 @@ async def feedback(message_id: int, body: FeedbackIn, db: AsyncSession = Depends
     if msg.session.user_id != user.id:
         raise BizException(code=5002, message="消息不存在", http_status=404)
 
-    if body.feedback not in (1, 0):
-        raise BizException(code=5005, message="feedback 仅支持 1（赞）或 0（踩）", http_status=422)
-
+    # FeedbackIn.feedback 已约束 ge=0 le=1，无需重复校验
     msg.feedback = body.feedback
     await db.commit()
     return success_response(data={"message_id": message_id, "feedback": body.feedback})

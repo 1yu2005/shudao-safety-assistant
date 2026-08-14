@@ -31,10 +31,11 @@ logger.add(
     ),
 )
 
-# 确保 logs/ 目录存在后添加文件日志
-os.makedirs("logs", exist_ok=True)
+# 确保 logs/ 目录存在后添加文件日志（基于 __file__ 定位，避免 cwd 不同导致日志写到别处）
+LOG_DIR = os.path.join(os.path.dirname(__file__), "..", "logs")
+os.makedirs(LOG_DIR, exist_ok=True)
 logger.add(
-    "logs/app.log",
+    os.path.join(LOG_DIR, "app.log"),
     rotation="00:00",
     retention="7 days",
     encoding="utf-8",

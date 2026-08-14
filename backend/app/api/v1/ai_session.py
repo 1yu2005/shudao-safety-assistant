@@ -13,13 +13,14 @@ AI 会话管理 API — 创建、列表、消息查看、重命名、删除。
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.response import success_response, BizException
 from app.models.user import User
 from app.models.chat import ChatSession, ChatMessage
-from app.schemas.chat import SessionOut, MessageOut, RenameSessionIn
+from app.schemas.chat import SessionOut, SessionListItem, MessageOut, RenameSessionIn
 
 router = APIRouter(prefix="/ai/sessions", tags=["AI会话"])
 
@@ -47,7 +48,7 @@ async def create_session(db: AsyncSession = Depends(get_db),
 @router.get("")
 async def list_sessions(db: AsyncSession = Depends(get_db),
                         user: User = Depends(get_current_user)):
-    """查询当前用户的会话列表，按最后活跃时间降序。"""
+    """查询当前用户的会话列表，按最后活跃时间降序（精简字段，不含消息）。"""
     stmt = (
         select(ChatSession)
         .where(ChatSession.user_id == user.id)
@@ -55,21 +56,21 @@ async def list_sessions(db: AsyncSession = Depends(get_db),
     )
     result = await db.execute(stmt)
     sessions = result.scalars().all()
-    return success_response(data=[SessionOut.model_validate(s).model_dump() for s in sessions])
+    return success_response(data=[SessionListItem.model_validate(s).model_dump() for s in sessions])
 
 
 @router.get("/{session_id}/messages")
 async def list_messages(session_id: int, db: AsyncSession = Depends(get_db),
                         user: User = Depends(get_current_user)):
-    """查看某会话全部消息（按创建时间正序）。"""
-    s = await _get_owned_session(session_id, user, db)
-    # 异步下需 selectinload 预加载 messages，否则触发 MissingGreenlet
-    from sqlalchemy.orm import selectinload
+    """查看某会话全部消息（按创建时间正序，即主键序）。"""
+    # 一次查询同时完成 selectinload 预加载与归属校验（异步下懒加载会触发 MissingGreenlet）
     result = await db.execute(
         select(ChatSession)
         .options(selectinload(ChatSession.messages))
         .where(ChatSession.id == session_id))
-    session = result.scalar_one()
+    session = result.scalar_one_or_none()
+    if session is None or session.user_id != user.id:
+        raise BizException(code=5001, message="会话不存在", http_status=404)
     return success_response(data=[MessageOut.model_validate(m).model_dump() for m in session.messages])
 
 
