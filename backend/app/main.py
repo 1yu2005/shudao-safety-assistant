@@ -143,26 +143,25 @@ def create_app() -> FastAPI:
         get_embedding_model()
         get_reranker_model()
 
-        # 4.12 追加：启动即完成知识库索引构建（非阻塞预热）
-        # 注意：模型加载与 BM25 构建较慢，放在后台异步预热，不阻塞启动
-        import asyncio
-        async def warmup_rag():
-            try:
-                from app.rag.knowledge_loader import load_documents
-                from app.rag.vector_store import vector_store
-                from app.rag.retriever import retriever
+        # 4.12 追加：启动时加载知识库 & 构建 BM25 索引
+        # load_documents / _build_bm25 均为同步阻塞 I/O，
+        # 不应放 asyncio.create_task（会阻塞事件循环），
+        # 放在 startup 事件中同步执行，服务就绪前必须完成
+        try:
+            from app.rag.knowledge_loader import load_documents
+            from app.rag.vector_store import vector_store
+            from app.rag.retriever import retriever
 
-                chunks = load_documents()
-                retriever.chunks = chunks
-                retriever._build_bm25()
+            chunks = load_documents()
+            retriever.chunks = chunks
+            retriever._build_bm25()
 
-                if vector_store.count() == 0:
-                    from app.rag.knowledge_loader import build_index
-                    build_index(rebuild=False)
-                logger.info("RAG warmup complete: BM25 built, vector chunks=%s", vector_store.count())
-            except Exception as e:
-                logger.error("RAG warmup failed: %s", e)
-        asyncio.create_task(warmup_rag())
+            if vector_store.count() == 0:
+                from app.rag.knowledge_loader import build_index
+                build_index(rebuild=False)
+            logger.info("RAG warmup complete: BM25 built, vector chunks={}", vector_store.count())
+        except Exception as e:
+            logger.error("RAG warmup failed: {}", e)
 
         logger.info("Application startup complete.")
 

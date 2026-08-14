@@ -25,6 +25,7 @@ from app.core.deps import get_current_user
 from app.core.response import success_response, BizException
 from app.models.user import User
 from app.models.chat import ChatSession, ChatMessage
+from app.schemas.chat import ChatMessageIn, FeedbackIn
 from app.rag.retriever import retriever
 from app.services.chat_service import stream_chat, build_messages
 
@@ -37,7 +38,7 @@ def _sse(event: str, payload: dict) -> str:
 
 
 @router.post("/chat/{session_id}")
-async def chat(session_id: int, body: dict, db: AsyncSession = Depends(get_db),
+async def chat(session_id: int, body: ChatMessageIn, db: AsyncSession = Depends(get_db),
                user: User = Depends(get_current_user)):
     """发起对话，SSE 流式返回。"""
     # 懒加载关系在异步下会报 MissingGreenlet，需 selectinload 预加载 messages
@@ -49,9 +50,7 @@ async def chat(session_id: int, body: dict, db: AsyncSession = Depends(get_db),
     if session is None or session.user_id != user.id:
         raise BizException(code=5001, message="会话不存在", http_status=404)
 
-    user_content = body.get("message", "").strip()
-    if not user_content:
-        raise BizException(code=5003, message="消息不能为空", http_status=422)
+    user_content = body.message
 
     # 历史消息（最近 5 轮，4.8 内部再压缩）
     history = [{"role": m.role, "content": m.content} for m in session.messages]
@@ -93,7 +92,7 @@ async def chat(session_id: int, body: dict, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/feedback/{message_id}")
-async def feedback(message_id: int, body: dict, db: AsyncSession = Depends(get_db),
+async def feedback(message_id: int, body: FeedbackIn, db: AsyncSession = Depends(get_db),
                    user: User = Depends(get_current_user)):
     """消息点赞/点踩（feedback=1 赞，0 踩）。"""
     # selectinload 预加载 session，供归属校验
@@ -109,10 +108,9 @@ async def feedback(message_id: int, body: dict, db: AsyncSession = Depends(get_d
     if msg.session.user_id != user.id:
         raise BizException(code=5002, message="消息不存在", http_status=404)
 
-    val = body.get("feedback")
-    if val not in (1, 0):
+    if body.feedback not in (1, 0):
         raise BizException(code=5005, message="feedback 仅支持 1（赞）或 0（踩）", http_status=422)
 
-    msg.feedback = val
+    msg.feedback = body.feedback
     await db.commit()
-    return success_response(data={"message_id": message_id, "feedback": val})
+    return success_response(data={"message_id": message_id, "feedback": body.feedback})

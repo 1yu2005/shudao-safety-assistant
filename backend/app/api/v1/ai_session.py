@@ -19,7 +19,7 @@ from app.core.deps import get_current_user
 from app.core.response import success_response, BizException
 from app.models.user import User
 from app.models.chat import ChatSession, ChatMessage
-from app.schemas.chat import SessionOut, MessageOut
+from app.schemas.chat import SessionOut, MessageOut, RenameSessionIn
 
 router = APIRouter(prefix="/ai/sessions", tags=["AI会话"])
 
@@ -63,19 +63,22 @@ async def list_messages(session_id: int, db: AsyncSession = Depends(get_db),
                         user: User = Depends(get_current_user)):
     """查看某会话全部消息（按创建时间正序）。"""
     s = await _get_owned_session(session_id, user, db)
-    # relationship 未设 order_by 时按主键序返回，即创建顺序
-    return success_response(data=[MessageOut.model_validate(m).model_dump() for m in s.messages])
+    # 异步下需 selectinload 预加载 messages，否则触发 MissingGreenlet
+    from sqlalchemy.orm import selectinload
+    result = await db.execute(
+        select(ChatSession)
+        .options(selectinload(ChatSession.messages))
+        .where(ChatSession.id == session_id))
+    session = result.scalar_one()
+    return success_response(data=[MessageOut.model_validate(m).model_dump() for m in session.messages])
 
 
 @router.patch("/{session_id}")
-async def rename_session(session_id: int, payload: dict, db: AsyncSession = Depends(get_db),
+async def rename_session(session_id: int, body: RenameSessionIn, db: AsyncSession = Depends(get_db),
                          user: User = Depends(get_current_user)):
     """重命名会话标题，空标题返回 422。"""
     s = await _get_owned_session(session_id, user, db)
-    new_title = payload.get("title", "").strip()
-    if not new_title:
-        raise BizException(code=5004, message="标题不能为空", http_status=422)
-    s.title = new_title
+    s.title = body.title
     await db.commit()
     await db.refresh(s)
     return success_response(data=SessionOut.model_validate(s).model_dump())

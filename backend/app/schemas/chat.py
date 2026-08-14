@@ -40,6 +40,31 @@ class MessageOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RenameSessionIn(BaseModel):
+    """重命名会话请求 Schema。"""
+    title: str = Field(..., min_length=1, max_length=100, description="新标题")
+
+    @field_validator("title")
+    @classmethod
+    def title_strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class ChatMessageIn(BaseModel):
+    """发送对话消息请求 Schema。"""
+    message: str = Field(..., min_length=1, max_length=8000, description="用户消息")
+
+    @field_validator("message")
+    @classmethod
+    def message_strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class FeedbackIn(BaseModel):
+    """消息反馈请求 Schema（1=赞，0=踩）。"""
+    feedback: int = Field(..., description="1=赞，0=踩")
+
+
 class SessionListItem(BaseModel):
     """会话列表项（精简版）响应 Schema。"""
     id: int
