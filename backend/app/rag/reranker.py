@@ -7,16 +7,12 @@ BGE Reranker 模型封装
 
 from typing import List, Dict
 
-import torch
 from sentence_transformers import CrossEncoder
 
 from app.core.config import settings
+from app.rag.utils import auto_device
 
 DEFAULT_RERANKER_PATH = settings.RERANKER_MODEL_PATH   # 从 .env 读取，避免硬编码
-
-def _auto_device() -> str:
-    """自动探测推理设备：有 CUDA 用 GPU，否则退回 CPU。"""
-    return "cuda" if torch.cuda.is_available() else "cpu"
 
 class BGEReranker:
     """BGE-reranker-base 的 Cross-Encoder 封装。
@@ -26,13 +22,14 @@ class BGEReranker:
                  device: str = None, batch_size: int = 8):
         if not model_path:
             raise ValueError("RERANKER_MODEL_PATH 未配置，请在 .env 中设置 BGE 重排模型本地路径")
-        device = device or _auto_device()
+        device = device or auto_device()
         self.model = CrossEncoder(model_path, device=device)
         self.batch_size = batch_size
 
     def rerank(self, query: str, docs: List[Dict], top_k: int = 5) -> List[Dict]:
         """对候选文档精排，返回按分数降序的前 top_k 条。
-        入参 docs 每项需含 content 字段，其余字段原样透传。"""
+        入参 docs 每项需含 content 字段，其余字段原样透传。
+        注意：返回新列表，不修改入参（避免调用方持有引用被意外篡改）。"""
         if not docs:
             return []
 
@@ -40,9 +37,8 @@ class BGEReranker:
         pairs = [(query, doc["content"]) for doc in docs]
         scores = self.model.predict(pairs, batch_size=self.batch_size)
 
-        # 2. 把分数挂回原文档，按分数降序排序
-        for doc, score in zip(docs, scores):
-            doc["score"] = float(score)
-        docs.sort(key=lambda d: d["score"], reverse=True)
+        # 2. 浅拷贝文档并附加分数，用 sorted 返回新列表（不修改入参）
+        scored = [{**doc, "score": float(score)} for doc, score in zip(docs, scores)]
+        scored.sort(key=lambda d: d["score"], reverse=True)
 
-        return docs[:top_k]
+        return scored[:top_k]

@@ -73,7 +73,11 @@ async def login(
     if user is None or not verify_password(req.password, user.password_hash):
         raise BizException(code=1002, message="用户名或密码错误", http_status=401)
 
-    # 3. 签发 Token
+    # 3. 检查账号是否被禁用
+    if not user.is_active:
+        raise BizException(code=1003, message="账号已被禁用", http_status=403)
+
+    # 4. 签发 Token
     access_token = create_access_token(user.id)
 
     return success_response(

@@ -62,6 +62,7 @@ class LoginRequest(BaseModel):
 # ---------- 响应 Schema ----------
 
 class UserInfo(BaseModel):
+    """用户基本信息（登录/注册/获取当前用户时返回）。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -69,3 +70,19 @@ class UserInfo(BaseModel):
     real_name: str
     role: str
     department: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    avatar_url: str | None = None
+
+
+class TokenResponse(BaseModel):
+    """登录/注册成功后的 Token 响应。"""
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int  # 秒数
+    user: UserInfo
+
+
+class MessageResponse(BaseModel):
+    """通用消息响应（登出等简单操作）。"""
+    message: str

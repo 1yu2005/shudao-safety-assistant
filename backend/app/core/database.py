@@ -29,12 +29,10 @@ class Base(DeclarativeBase):
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI Depends 依赖注入：每次请求创建独立会话，请求结束自动关闭。"""
+    """FastAPI Depends 依赖注入：每次请求创建独立会话，请求结束自动关闭。
+    async with 退出时自动调用 session.__aexit__（含 close），无需手动 finally。"""
     async with async_session() as session:
-        try:
-            yield session
-        finally:
-            await session.close()
+        yield session
 
 
 async def init_db():

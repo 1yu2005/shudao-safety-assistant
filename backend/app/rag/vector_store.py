@@ -10,7 +10,10 @@ from typing import List
 from pymilvus import MilvusClient, DataType, CollectionSchema, FieldSchema
 from pymilvus.milvus_client.index import IndexParams
 
-MILVUS_URI = "./milvus_data.db"       # 本地持久化文件（嵌入式）
+import os
+
+# 使用绝对路径，避免不同工作目录导致指向不同数据库文件
+MILVUS_URI = os.path.join(os.path.dirname(__file__), "..", "..", "milvus_data.db")
 COLLECTION_NAME = "shudao_safety_kb"  # 知识库唯一集合
 EMB_DIM = 1024                        # BGE 向量维度
 

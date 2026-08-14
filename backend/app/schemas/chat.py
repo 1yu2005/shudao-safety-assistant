@@ -62,7 +62,7 @@ class ChatMessageIn(BaseModel):
 
 class FeedbackIn(BaseModel):
     """消息反馈请求 Schema（1=赞，0=踩）。"""
-    feedback: int = Field(..., description="1=赞，0=踩")
+    feedback: int = Field(..., ge=0, le=1, description="1=赞，0=踩")
 
 
 class SessionListItem(BaseModel):

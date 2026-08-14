@@ -5,10 +5,11 @@
 // 路由表：
 //   /login            登录页（无需鉴权）
 //   /                 主页布局 MainLayout（需鉴权），默认重定向到 /hazards
-//     /hazards        隐患列表（占位，Day 3-4 开发）
-//     /hazards/:id    隐患详情（占位，Day 4 开发）
-//     /ai             AI 助手（占位，Day 4-5 开发）
-//     /ppt            PPT 工坊（占位，Day 5 开发）
+//     /hazards        隐患列表
+//     /hazards/:id    隐患详情
+//     /recognition    隐患识别（图片上传 + YOLO 检测）
+//     /ai             AI 助手（SSE 流式对话）
+//     /ppt            PPT 工坊
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
 const routes: RouteRecordRaw[] = [

@@ -1,6 +1,6 @@
-"""依赖注入 — get_current_user（JWT 解析 + 黑名单 + 查库 + 状态校验）。"""
+"""依赖注入 — get_current_user（JWT 解析 + 黑名单 + 查库 + 状态校验）+ require_role。"""
 
-from typing import Optional
+from typing import Callable
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -18,7 +18,7 @@ security_scheme = HTTPBearer(auto_error=False)
 
 async def get_current_user(
     request: Request,
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
     """从请求头解析 JWT → 查库 → 返回当前登录用户。
@@ -42,11 +42,14 @@ async def get_current_user(
     if payload is None:
         raise BizException(code=1002, message="未授权", http_status=401)
 
-    # ③ 提取 user_id
+    # ③ 提取 user_id（sub 被篡改为非数字时返回 401 而非 500）
     user_id_str = payload.get("sub")
     if user_id_str is None:
         raise BizException(code=1002, message="未授权", http_status=401)
-    user_id = int(user_id_str)
+    try:
+        user_id = int(user_id_str)
+    except (ValueError, TypeError):
+        raise BizException(code=1002, message="未授权", http_status=401)
 
     # ④ Redis 黑名单检查
     redis = get_redis()
@@ -65,3 +68,20 @@ async def get_current_user(
         raise BizException(code=1003, message="账号已被禁用", http_status=403)
 
     return user
+
+
+def require_role(role: str) -> Callable:
+    """角色权限校验依赖工厂。用法：Depends(require_role("admin"))。
+
+    先执行 get_current_user 获取当前用户，再校验其角色是否匹配。
+    角色不匹配返回 403。
+    """
+    async def _check(current_user: User = Depends(get_current_user)) -> User:
+        if current_user.role != role:
+            raise BizException(
+                code=1003,
+                message=f"需要 {role} 角色权限",
+                http_status=403,
+            )
+        return current_user
+    return _check

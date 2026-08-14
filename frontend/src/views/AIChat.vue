@@ -1,38 +1,27 @@
 <!--
   AIChat.vue — AI 助手对话页
-  功能：会话列表 + 对话区 + SSE 流式接收 + 快捷提问
+  功能：会话列表 + 对话区 + SSE 流式接收 + 快捷提问 + 点赞/踩
   交互：
-    - 左侧会话列表，支持新建/切换会话
+    - 左侧会话列表，支持新建/切换/删除会话
     - 右侧对话区，消息气泡区分 user/assistant
     - SSE 流式接收，逐 token 增量渲染（打字机效果）
+    - assistant 消息支持点赞/踩反馈
     - 底部快捷提问条，点击直接发起提问
   路由：/ai（需登录）
 -->
 <script setup lang="ts">
 import { ref, nextTick, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import type { SessionItem, MessageItem } from '@/api/ai'
+import { getSessions, createSession, getMessages, sendFeedback } from '@/api/ai'
 
 // ---------- 状态 ----------
-const sessions = ref<any[]>([])        // 会话列表
-const currentSession = ref<any>(null)  // 当前会话
-const messages = ref<any[]>([])        // 当前会话消息
-const input = ref('')                  // 输入框内容
-const loading = ref(false)             // 是否正在生成
+const sessions = ref<SessionItem[]>([])        // 会话列表
+const currentSession = ref<SessionItem | null>(null)  // 当前会话
+const messages = ref<MessageItem[]>([])        // 当前会话消息
+const input = ref('')                          // 输入框内容
+const loading = ref(false)                     // 是否正在生成
 const chatContainer = ref<HTMLElement | null>(null) // 对话区滚动容器
-
-// ---------- 认证头（原生 fetch 不经 axios 拦截器，需手动带 token）----------
-const token = localStorage.getItem('token')
-const authHeaders = {
-  'Content-Type': 'application/json',
-  'Authorization': `Bearer ${token}`,
-}
-
-// 后端统一响应 {code, message, data}，需解包
-async function unpack(res: Response) {
-  const body = await res.json()
-  if (body.code !== 0) throw new Error(body.message || '请求失败')
-  return body.data
-}
 
 // 快捷提问（安全领域高频问题，4.12.5 要求 4-6 条）
 const quickQuestions = [
@@ -46,39 +35,47 @@ const quickQuestions = [
 // ---------- 会话操作 ----------
 async function loadSessions() {
   try {
-    const res = await fetch('/api/v1/ai/sessions', { headers: authHeaders })
-    sessions.value = await unpack(res)
+    const res = await getSessions()
+    sessions.value = res.data
   } catch (e: any) {
     ElMessage.error('加载会话列表失败：' + e.message)
   }
 }
 
-async function createSession() {
+async function handleCreateSession() {
   try {
-    const res = await fetch('/api/v1/ai/sessions', {
-      method: 'POST',
-      headers: authHeaders,
-    })
-    const s = await unpack(res)
-    sessions.value.unshift(s)
-    switchSession(s)
+    const res = await createSession()
+    sessions.value.unshift(res.data)
+    switchSession(res.data)
   } catch (e: any) {
     ElMessage.error('创建会话失败：' + e.message)
   }
 }
 
-async function switchSession(s: any) {
+async function switchSession(s: SessionItem) {
   currentSession.value = s
   try {
-    const res = await fetch(`/api/v1/ai/sessions/${s.id}/messages`, { headers: authHeaders })
-    messages.value = await unpack(res)
+    const res = await getMessages(s.id)
+    messages.value = res.data
     scrollToBottom()
   } catch (e: any) {
     ElMessage.error('加载消息失败：' + e.message)
   }
 }
 
-// ---------- 发送消息 ----------
+// ---------- 点赞/踩 ----------
+async function handleFeedback(msg: MessageItem, value: 1 | 0) {
+  try {
+    await sendFeedback(msg.id, value)
+    msg.feedback = value
+    ElMessage.success(value === 1 ? '感谢反馈' : '已记录反馈')
+  } catch (e: any) {
+    ElMessage.error('反馈失败：' + e.message)
+  }
+}
+
+// ---------- 发送消息（SSE 流式）----------
+// SSE 端点需 POST + ReadableStream，axios 不支持，保留原生 fetch
 async function sendMessage(text?: string) {
   const content = (text ?? input.value).trim()
   if (!content || loading.value) return
@@ -89,17 +86,39 @@ async function sendMessage(text?: string) {
 
   input.value = ''
   // 乐观渲染：追加用户消息 + assistant 占位
-  messages.value.push({ role: 'user', content })
-  messages.value.push({ role: 'assistant', content: '', id: null, sources: null })
+  messages.value.push({
+    id: 0, session_id: currentSession.value.id,
+    role: 'user', content, feedback: null, sources: null,
+    created_at: new Date().toISOString(),
+  })
+  messages.value.push({
+    id: 0, session_id: currentSession.value.id,
+    role: 'assistant', content: '', feedback: null, sources: null,
+    created_at: new Date().toISOString(),
+  })
   loading.value = true
   scrollToBottom()
 
   try {
+    // 动态读取 token（避免静态读取后过期不更新）
+    const token = localStorage.getItem('token')
     const res = await fetch(`/api/v1/ai/chat/${currentSession.value.id}`, {
       method: 'POST',
-      headers: authHeaders,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
       body: JSON.stringify({ message: content }),
     })
+
+    // 处理 401：Token 过期 → 清理登录态并跳转
+    if (res.status === 401) {
+      localStorage.removeItem('token')
+      localStorage.removeItem('userInfo')
+      ElMessage.error('登录已过期，请重新登录')
+      window.location.href = '/login'
+      return
+    }
 
     // 用 ReadableStream 逐段解析 SSE 流
     const reader = res.body?.getReader()
@@ -135,7 +154,7 @@ async function sendMessage(text?: string) {
   }
 }
 
-function handleEvent(event: string, data: any, lastMsg: any) {
+function handleEvent(event: string, data: any, lastMsg: MessageItem) {
   if (event === 'token') {
     lastMsg.content += data.content // 增量拼接 token
     scrollToBottom()
@@ -167,7 +186,7 @@ onMounted(() => {
     <div class="session-panel">
       <div class="session-header">
         <span>会话列表</span>
-        <el-button type="primary" size="small" @click="createSession">+ 新建</el-button>
+        <el-button type="primary" size="small" @click="handleCreateSession">+ 新建</el-button>
       </div>
       <div class="session-list">
         <div
@@ -187,16 +206,32 @@ onMounted(() => {
     <div class="chat-panel">
       <!-- 消息列表 -->
       <div ref="chatContainer" class="messages-container">
-        <div v-for="msg in messages" :key="msg.id || msg.content" class="message-row">
+        <div v-for="(msg, idx) in messages" :key="idx" class="message-row">
           <div :class="['message-bubble', msg.role]">
             <div class="message-role">{{ msg.role === 'user' ? '你' : 'AI 助手' }}</div>
             <div class="message-content">{{ msg.content }}</div>
             <!-- 引用来源（仅 assistant 且有 sources 时展示） -->
             <div v-if="msg.role === 'assistant' && msg.sources?.length" class="sources">
               <div class="sources-title">引用来源：</div>
-              <div v-for="(src, idx) in msg.sources" :key="idx" class="source-item">
+              <div v-for="(src, si) in msg.sources" :key="si" class="source-item">
                 {{ src.source || '未知来源' }}
               </div>
+            </div>
+            <!-- 点赞/踩（仅 assistant 且有 id 时展示） -->
+            <div v-if="msg.role === 'assistant' && msg.id" class="feedback-bar">
+              <el-button
+                :type="msg.feedback === 1 ? 'primary' : 'default'"
+                size="small"
+                :icon="msg.feedback === 1 ? '👍' : ''"
+                text
+                @click="handleFeedback(msg, 1)"
+              >👍</el-button>
+              <el-button
+                :type="msg.feedback === 0 ? 'danger' : 'default'"
+                size="small"
+                text
+                @click="handleFeedback(msg, 0)"
+              >👎</el-button>
             </div>
           </div>
         </div>
@@ -334,6 +369,17 @@ onMounted(() => {
 }
 .source-item {
   margin-left: 8px;
+}
+
+/* 点赞/踩反馈栏 */
+.feedback-bar {
+  margin-top: 6px;
+  display: flex;
+  gap: 4px;
+}
+.feedback-bar .el-button {
+  padding: 2px 6px;
+  font-size: 14px;
 }
 
 /* 快捷提问条 */
