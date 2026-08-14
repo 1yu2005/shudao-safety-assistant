@@ -135,6 +135,12 @@ def create_app() -> FastAPI:
 
         await init_db()
         await init_redis()
+
+        # 预热加载 Embedding / Reranker 全局单例，避免首个请求卡 5-10s
+        from app.rag import get_embedding_model, get_reranker_model
+        get_embedding_model()
+        get_reranker_model()
+
         logger.info("Application startup complete.")
 
     @app.on_event("shutdown")
