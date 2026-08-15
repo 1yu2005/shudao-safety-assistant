@@ -60,7 +60,8 @@ export const downloadPPT = (id: number) => {
 }
 
 /**
- * 获取PPT项目列表
+ * 获取PPT项目列表（分页）
+ * @param params 分页参数 {page?, page_size?, status?}
  */
 export const getPptProjects = (params: {
   page?: number

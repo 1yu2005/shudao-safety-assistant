@@ -217,7 +217,7 @@ class PPTService:
 附加关键词：{keywords_str}
 额外要求：{extra_requirements}
 
-请严格按照以下JSON格式返回大纲：
+请严格按照以下JSON格式返回大纲（除index/title/layout/content外的字段均为可选，可省略）：
 
 {{
   "title": "PPT标题",
@@ -226,7 +226,12 @@ class PPTService:
       "index": 1,
       "title": "页面标题",
       "layout": "布局类型",
-      "content": "页面详细内容（包含要点和说明）"
+      "content": "页面详细内容（包含要点和说明）",
+      "image_prompt": "文生图提示词（封面/背景图用，非必填，越具体越好）",
+      "image_position": "none/left/right/full/top/bottom（图片位置，默认none）",
+      "accent_color": "十六进制颜色如#C05A00（该页强调色，覆盖模板默认，非必填）",
+      "background_style": "flat/gradient/color_block（页面背景风格，默认flat）",
+      "emphasis_points": ["要点1", "要点2"]（该页要点列表，渲染为卡片，非必填）
     }}
   ]
 }}
@@ -237,20 +242,36 @@ class PPTService:
 - content: 内容页（单栏）
 - two_content: 内容页（双栏）
 - end: 结束页
+- split: 图文分栏（左文右图或左图右文，适合有配图的内容）
+- quote: 引用/金句页（大字号突出展示结论或口号）
+- data: 数据/统计页（第一行为大数字，其余为说明文字）
+- profile: 人物/角色介绍页（第一行姓名、第二行职位、其余为简介）
+- comparison: 对比页（左侧内容 + "---" + 右侧内容，左右色块对比）
 
 要求：
-1. 标题要简洁明了，体现主题
-2. 内容要专业准确，包含要点和详细说明
+1. title ≤ 12字，言简意赅
+2. content 正文 ≤ 60字/页（不含标题），避免空泛套话
 3. 布局要根据内容类型合理选择
-4. 总页数控制在{slide_count}页左右
-5. 内容要符合安全生产的专业要求
+   - 封面用 title，目录用 contents，纯文字内容用 content
+   - 图文混用用 split，金句/结论用 quote，统计数据用 data
+   - 介绍人物用 profile，对比变化用 comparison
+4. 如有封面图需求，封面页加 image_prompt（越具体越好）
+5. 如需强调色，可在 accent_color 指定十六进制颜色
+6. 总页数控制在{slide_count}页左右
+7. 内容要符合安全生产的专业要求
+8. content 中禁止使用任何 Markdown 符号（如 **、*、#、| 管道符、---），
+   板块标题单独一行（如"直接原因"），多板块之间用空行分隔；
+   如需强调可用【警告】或【重点】开头
+9. 案例分析页面：标题用「XXX事故案例分析」格式（≤12字），
+   事故详细描述放在 content 正文中，不要放在 title 位置
+10. content 第一行应是板块标题或要点开头，不要放长段落（超20字）
 
 请直接返回JSON格式，不要包含其他说明文字。"""
 
         return prompt
     
     def _validate_outline(self, outline_data: Dict, expected_slide_count: int) -> bool:
-        """校验大纲结构完整性"""
+        """校验大纲结构完整性（5.5：新增可选视觉字段仅做宽松格式校验）"""
         if not isinstance(outline_data, dict):
             return False
         
@@ -270,10 +291,33 @@ class PPTService:
                 if field not in slide or not slide[field]:
                     return False
             
-            # 检查布局类型是否合法
-            valid_layouts = ["title", "contents", "content", "two_content", "end"]
+            # 检查布局类型是否合法（5.7：白名单扩展为 10 种布局）
+            valid_layouts = [
+                "title", "contents", "content", "two_content", "end",
+                "split", "quote", "data", "profile", "comparison"
+            ]
             if slide["layout"] not in valid_layouts:
                 return False
+
+            # ===== 5.5 新增字段宽松校验（可选，缺失不报错）=====
+            # image_position 若存在，必须是预设位置之一
+            if "image_position" in slide:
+                valid_positions = ["none", "left", "right", "full", "top", "bottom"]
+                if slide["image_position"] not in valid_positions:
+                    return False
+            # background_style 若存在，必须是预设风格之一
+            if "background_style" in slide:
+                valid_styles = ["flat", "gradient", "color_block"]
+                if slide["background_style"] not in valid_styles:
+                    return False
+            # emphasis_points 若存在，必须是列表
+            if "emphasis_points" in slide:
+                if not isinstance(slide["emphasis_points"], list):
+                    return False
+            # accent_color 若存在，必须是 #RRGGBB 十六进制格式
+            if "accent_color" in slide and slide["accent_color"]:
+                if not re.match(r"^#[0-9A-Fa-f]{6}$", slide["accent_color"]):
+                    return False
         
         # 检查页数大致符合预期
         actual_slide_count = len(outline_data["slides"])

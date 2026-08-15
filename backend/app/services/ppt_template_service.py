@@ -57,6 +57,17 @@ class PPTTemplateService:
         layouts = mapping[template_id].get("layouts", {})
         return layouts.get(layout_key)
     
+    def get_color_palette(self, template_id: str) -> dict:
+        """获取指定模板的配色方案（color_palette 字段）。
+        
+        - 模板不存在或未配置 color_palette 时返回空字典（由渲染层回退硬编码色板）
+        - 颜色值为带 "#" 的十六进制字符串，由渲染层 lstrip("#") 后解析
+        """
+        mapping = self._load_mapping()
+        if template_id not in mapping:
+            return {}
+        return mapping[template_id].get("color_palette") or {}
+    
     def get_template_path(self, template_id: str) -> Optional[str]:
         """获取模板文件的绝对路径"""
         template_path = self.template_dir / f"{template_id}.pptx"
@@ -67,16 +78,13 @@ class PPTTemplateService:
         return None
     
     def validate_template(self, template_id: str) -> bool:
-        """验证模板是否存在且有效"""
+        """验证模板是否合法（是否已在映射中配置）。
+
+        注意：仅检查配置存在性，不检查 .pptx 文件——模板文件缺失时由
+        `ppt_generator.generate_ppt()` 回退默认母版文件，但配色/布局仍按选中模板生效。
+        """
         mapping = self._load_mapping()
-        
-        # 检查模板是否在映射中
-        if template_id not in mapping:
-            return False
-        
-        # 检查模板文件是否存在
-        template_path = self.template_dir / f"{template_id}.pptx"
-        return template_path.exists()
+        return template_id in mapping
     
     def get_default_template(self) -> str:
         """获取默认模板ID"""

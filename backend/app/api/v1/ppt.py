@@ -159,8 +159,9 @@ async def start_generation(
 async def _generate_ppt_async(project_id: int, user_id: int, outline: dict, template: str):
     """后台生成：逐页 LLM 内容 → python-pptx 渲染 → 更新状态。
 
-    注意：使用独立 Session（async_session 新建），不可复用请求级 session
+    重要：使用独立 Session（async_session 新建），不可复用请求级 session
     （契约注意事项 3）；进度按已生成页数/总页数写入内存缓存。
+    异常处理：任一步失败置 failed，failed 允许重新生成。
     """
     try:
         slides = outline.get("slides", [])

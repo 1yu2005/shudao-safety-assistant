@@ -136,7 +136,7 @@
                 上移
               </el-button>
               <el-button 
-                v-if="index < currentProject.outline.slides.length - 1" 
+                v-if="index < (currentProject?.outline?.slides?.length ?? 0) - 1" 
                 size="small" 
                 @click="moveSlide(index, 1)"
               >
@@ -283,16 +283,33 @@ import {
   getTemplates,
 } from '@/api/ppt'
 
+// 定义项目数据类型
+interface PptProject {
+  id: number
+  title: string
+  outline: {
+    title: string
+    slides: Array<{
+      index: number
+      title: string
+      layout: string
+      content: string
+    }>
+  }
+  status: string
+  file_path?: string
+}
+
 // ========== 响应式数据 ==========
 const currentStep = ref(1)
-const templates = ref([])
-const currentProject = ref(null)
+const templates = ref<any[]>([])
+const currentProject = ref<PptProject | null>(null)
 const generating = ref(false)
 const updating = ref(false)
 const generationProgress = ref(0)
 const generationStatus = ref('')
 const showPreview = ref(false)
-const statusPolling = ref(null)
+const statusPolling = ref<any>(null)
 
 // ========== 步骤1表单 ==========
 const step1FormRef = ref()
@@ -330,12 +347,21 @@ onUnmounted(() => {
 })
 
 // ========== 方法 ==========
+// 从 catch 的 unknown 错误中提取可展示消息
+// （拦截器 reject 的是 Error/AxiosError：业务失败为 Error(message)，HTTP 错误带 response.data.message）
+const getErrMsg = (error: unknown): string => {
+  const err = error as { response?: { data?: { message?: string } }; message?: string }
+  return err?.response?.data?.message || err?.message || '请求失败'
+}
+
 const loadTemplates = async () => {
   try {
+    // 拦截器已解包，response 即 {code, message, data}，response.data 为模板数组
     const response = await getTemplates()
-    templates.value = response.data
+    templates.value = response.data || []
   } catch (error) {
     ElMessage.error('加载模板失败')
+    templates.value = []
   }
 }
 
@@ -356,10 +382,13 @@ const handleStep1Submit = async () => {
       extra_requirements: step1Form.extraRequirements
     })
     
+    // 拦截器已解包，response.data 即 {project_id, title, outline}
+    const responseData = response.data
+    
     currentProject.value = {
-      id: response.data.project_id,
-      title: response.data.title,
-      outline: response.data.outline,
+      id: responseData.project_id,
+      title: responseData.title,
+      outline: responseData.outline,
       // 后端创建项目时为 outlining，确认大纲（步骤2）后才变为 outline_confirmed
       status: 'outlining'
     }
@@ -368,7 +397,7 @@ const handleStep1Submit = async () => {
     ElMessage.success('大纲生成成功！')
     
   } catch (error) {
-    ElMessage.error('大纲生成失败：' + (error.response?.data?.message || error.message))
+    ElMessage.error('大纲生成失败：' + getErrMsg(error))
   } finally {
     generating.value = false
   }
@@ -376,6 +405,11 @@ const handleStep1Submit = async () => {
 
 const handleStep2Submit = async () => {
   try {
+    if (!currentProject.value) {
+      ElMessage.error('项目不存在')
+      return
+    }
+    
     updating.value = true
     
     // 1. 保存并确认大纲（后端 status → outline_confirmed）
@@ -392,7 +426,7 @@ const handleStep2Submit = async () => {
     ElMessage.success('大纲已确认，开始生成PPT')
     
   } catch (error) {
-    ElMessage.error('大纲确认失败：' + (error.response?.data?.message || error.message))
+    ElMessage.error('大纲确认失败：' + getErrMsg(error))
   } finally {
     updating.value = false
   }
@@ -408,7 +442,13 @@ const startStatusPolling = () => {
   
   statusPolling.value = setInterval(async () => {
     try {
+      if (!currentProject.value) {
+        clearInterval(statusPolling.value)
+        return
+      }
+      
       const response = await getGenerateStatus(currentProject.value.id)
+      // 拦截器已解包，response.data 即 {project_id, status, progress, file_path, created_at}
       const data = response.data
       
       generationProgress.value = data.progress
@@ -456,16 +496,27 @@ const goBackToEdit = () => {
 
 const retryGeneration = async () => {
   try {
+    if (!currentProject.value) {
+      ElMessage.error('项目不存在')
+      return
+    }
+    
     await submitGenerate(currentProject.value.id)
     startStatusPolling()
     ElMessage.success('重新开始生成')
   } catch (error) {
-    ElMessage.error('重新生成失败：' + (error.response?.data?.message || error.message))
+    ElMessage.error('重新生成失败：' + getErrMsg(error))
   }
 }
 
 const downloadPPT = async () => {
   try {
+    if (!currentProject.value) {
+      ElMessage.error('项目不存在')
+      return
+    }
+    
+    // 下载 PPT 文件（blob 流，响应拦截器透传不解析）
     const response = await downloadPPTApi(currentProject.value.id)
     
     // 创建下载链接
@@ -480,7 +531,7 @@ const downloadPPT = async () => {
     
     ElMessage.success('下载成功')
   } catch (error) {
-    ElMessage.error('下载失败：' + (error.response?.data?.message || error.message))
+    ElMessage.error('下载失败：' + getErrMsg(error))
   }
 }
 
@@ -497,7 +548,9 @@ const createNewProject = () => {
 }
 
 const moveSlide = (index: number, direction: number) => {
-  const slides = currentProject.value.outline.slides
+  const slides = currentProject.value?.outline?.slides
+  if (!slides) return
+  
   const newIndex = index + direction
   
   if (newIndex >= 0 && newIndex < slides.length) {
@@ -512,21 +565,27 @@ const removeSlide = (index: number) => {
     cancelButtonText: '取消',
     type: 'warning'
   }).then(() => {
-    currentProject.value.outline.slides.splice(index, 1)
-    ElMessage.success('页面已删除')
+    const slides = currentProject.value?.outline?.slides
+    if (slides && index >= 0 && index < slides.length) {
+      slides.splice(index, 1)
+      ElMessage.success('页面已删除')
+    }
   }).catch(() => {
     // 取消删除
   })
 }
 
 const addSlide = () => {
+  const slides = currentProject.value?.outline?.slides
+  if (!slides) return
+  
   const newSlide = {
-    index: currentProject.value.outline.slides.length + 1,
+    index: slides.length + 1,
     title: '新页面',
     layout: 'content',
     content: '请输入页面内容...'
   }
-  currentProject.value.outline.slides.push(newSlide)
+  slides.push(newSlide)
 }
 </script>
 

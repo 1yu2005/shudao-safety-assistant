@@ -1,34 +1,82 @@
 {
   "business_blue": {
     "name": "蜀道商务蓝",
-    "description": "深蓝色#1A3A5C+白色+金色，适合正式汇报",
+    "description": "深蓝#1A3C6E+白+金色，正式汇报风格",
+    "color_palette": {
+      "primary": "#1A3C6E",
+      "secondary": "#2B5A9F",
+      "accent": "#4A90D9",
+      "background": "#F5F7FA",
+      "surface": "#FFFFFF",
+      "text": "#333333",
+      "muted": "#6B7280",
+      "highlight": "#C00000"
+    },
+    "font": "微软雅黑",
     "layouts": {
       "title": 0,
       "contents": 2,
       "content": 1,
       "two_content": 3,
-      "end": 4
+      "end": 4,
+      "split": 1,
+      "quote": 1,
+      "data": 1,
+      "profile": 3,
+      "comparison": 3
     }
   },
   "safety_orange": {
     "name": "安全警示橙",
-    "description": "白色+橙色#E8701A+深灰色，适合安全培训",
+    "description": "白+警示橙#E67E22+深灰，安全培训风格",
+    "color_palette": {
+      "primary": "#C05A00",
+      "secondary": "#E67E22",
+      "accent": "#F39C12",
+      "background": "#FFF8F0",
+      "surface": "#FFFFFF",
+      "text": "#333333",
+      "muted": "#6B7280",
+      "highlight": "#C0392B"
+    },
+    "font": "微软雅黑",
     "layouts": {
       "title": 0,
       "toc": 1,
       "section": 2,
       "content": 3,
-      "summary": 4
+      "summary": 4,
+      "split": 3,
+      "quote": 3,
+      "data": 3,
+      "profile": null,
+      "comparison": null
     }
   },
   "tech_green": {
     "name": "科技极简",
-    "description": "深灰色+青绿色#00B4D8，适合技术交流",
+    "description": "深灰#2D3748+点缀绿#48BB78，技术交流风格",
+    "color_palette": {
+      "primary": "#2D3748",
+      "secondary": "#4A5568",
+      "accent": "#48BB78",
+      "background": "#F7FAFC",
+      "surface": "#FFFFFF",
+      "text": "#2D3748",
+      "muted": "#718096",
+      "highlight": "#38A169"
+    },
+    "font": "微软雅黑",
     "layouts": {
       "title": 0,
       "contents": 1,
       "content": 2,
-      "end": 3
+      "end": 3,
+      "split": 2,
+      "quote": 2,
+      "data": 2,
+      "profile": null,
+      "comparison": null
     }
   }
 }
