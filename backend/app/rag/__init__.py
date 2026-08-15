@@ -1,6 +1,6 @@
 """rag 包：RAG 检索引擎。
 
-负责知识库向量化、检索与重排（BGE 模型），Day 4 起填充。
+负责知识库向量化、检索与重排（BGE 模型）。
 """
 
 embedding_model = None    # 全局 Embedding 单例

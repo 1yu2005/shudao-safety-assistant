@@ -46,11 +46,6 @@ export function getDepartmentStats() {
   return get<{ data: StatsGroupItem[] }>('/hazards/stats/by-department')
 }
 
-// 按地点统计
-export function getLocationStats() {
-  return get<{ data: StatsGroupItem[] }>('/hazards/stats/by-location')
-}
-
 // 分类占比（人/物/环境/管理）
 export function getCategoryDistribution() {
   return get<{ data: StatsGroupItem[] }>('/hazards/stats/category-distribution')

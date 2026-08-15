@@ -127,14 +127,6 @@ export interface ReviewSubmitRequest {
   comment?: string
 }
 
-// 统计数据响应
-export interface StatsResponse {
-  by_level: Record<string, number>
-  by_status: Record<string, number>
-  rectification_rate: number
-  monthly_trend: { month: string; total: number; closed: number }[]
-}
-
 // 用户列表项（派单弹窗选择责任人用）
 export interface UserListItem {
   id: number
@@ -174,11 +166,6 @@ export function rectifyHazard(id: number, data: RectificationSubmitRequest) {
 // H06 验收（通过/驳回）
 export function reviewHazard(id: number, data: ReviewSubmitRequest) {
   return post(`/hazards/${id}/review`, data)
-}
-
-// H07 统计分析
-export function getHazardStats() {
-  return get<StatsResponse>('/hazards/stats')
 }
 
 // 用户列表（派单责任人选择，按 role 过滤如 safety_officer）

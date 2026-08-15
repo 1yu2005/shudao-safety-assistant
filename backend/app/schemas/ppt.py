@@ -2,7 +2,7 @@
 
 from typing import List, Optional
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # ========== 请求Schema ==========
@@ -15,7 +15,8 @@ class GenerateOutlineIn(BaseModel):
     slide_count: Optional[int] = Field(10, description="目标页数（越界由服务层自动修正到 5-20）")
     extra_requirements: Optional[str] = Field("", description="额外要求")
 
-    @validator('template')
+    @field_validator('template')
+    @classmethod
     def validate_template(cls, v):
         """模板非法值回退默认 business_blue（契约：template 非法值回退默认）"""
         if v not in ['business_blue', 'safety_orange', 'tech_green']:

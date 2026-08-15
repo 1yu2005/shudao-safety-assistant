@@ -193,7 +193,7 @@ class HazardService:
             timeline.append(TimelineItem.model_validate({
                 "type": "验收",
                 "operator_name": review.reviewer.real_name if review.reviewer else "未知",
-                "content": f"验收{review.result}",
+                "content": "验收通过" if review.result == "approved" else "验收驳回",
                 "timestamp": review.reviewed_at,
                 "extra": {"result": review.result, "comment": review.comment},
             }))

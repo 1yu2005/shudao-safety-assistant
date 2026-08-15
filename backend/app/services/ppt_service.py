@@ -142,17 +142,16 @@ class PPTService:
         # 4) 容错：LLM 常在 content 字符串值内输出裸换行，导致 JSON 非法；
         #    将字符串值内的裸换行转义为 \n 后重试（引号外换行不受影响）。
         fixed = PPTService._escape_bare_newlines(text)
-        for candidate in (fixed,):
+        try:
+            return json.loads(fixed)
+        except (json.JSONDecodeError, ValueError):
+            pass
+        m = re.search(r"```(?:json)?\s*([\s\S]*?)```", fixed)
+        if m:
             try:
-                return json.loads(candidate)
+                return json.loads(m.group(1).strip())
             except (json.JSONDecodeError, ValueError):
                 pass
-            m = re.search(r"```(?:json)?\s*([\s\S]*?)```", candidate)
-            if m:
-                try:
-                    return json.loads(m.group(1).strip())
-                except (json.JSONDecodeError, ValueError):
-                    pass
         return None
 
     @staticmethod

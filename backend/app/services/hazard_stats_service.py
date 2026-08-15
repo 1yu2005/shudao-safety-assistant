@@ -129,7 +129,7 @@ class HazardStatsService:
         closed_stmt = (
             select(func.date_format(Hazard.updated_at, fmt), func.count(Hazard.id))
             .where(and_(
-                Hazard.status == "closed",
+                Hazard.status == HazardStatus.closed.value,
                 Hazard.updated_at >= start,
                 Hazard.updated_at < end,
                 *scope,
