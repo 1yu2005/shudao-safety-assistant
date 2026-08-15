@@ -1,0 +1,45 @@
+"""PPT项目数据模型"""
+
+from datetime import datetime
+
+from sqlalchemy import Column, Integer, String, DateTime, JSON, ForeignKey
+from sqlalchemy.orm import relationship
+
+from app.core.database import Base
+
+
+class PptProject(Base):
+    """PPT项目表 - 存储PPT生成过程中的所有数据"""
+    
+    __tablename__ = "ppt_projects"
+    
+    # 主键
+    id = Column(Integer, primary_key=True, autoincrement=True, comment="主键")
+    
+    # 外键
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, comment="创建人")
+    
+    # 基本信息
+    theme = Column(String(200), nullable=False, comment="PPT主题")
+    keywords = Column(JSON, nullable=True, comment="附加关键词（可选）")
+    slide_count = Column(Integer, default=10, comment="目标页数（5-20）")
+    template = Column(String(50), default="business_blue", comment="模板标识")
+    
+    # 大纲数据
+    outline = Column(JSON, nullable=True, comment="大纲：title + slides数组")
+    
+    # 状态管理
+    status = Column(String(20), default="outlining", comment="状态：outlining/outline_confirmed/generating/completed/failed")
+    
+    # 文件路径
+    file_path = Column(String(500), nullable=True, comment="生成后的.pptx路径")
+    
+    # 时间戳
+    created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment="更新时间")
+    
+    # 关联关系
+    user = relationship("User", back_populates="ppt_projects")
+    
+    def __repr__(self):
+        return f"<PptProject(id={self.id}, theme='{self.theme}', status='{self.status}')>"

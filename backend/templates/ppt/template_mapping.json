@@ -1,0 +1,34 @@
+{
+  "business_blue": {
+    "name": "蜀道商务蓝",
+    "description": "深蓝色#1A3A5C+白色+金色，适合正式汇报",
+    "layouts": {
+      "title": 0,
+      "contents": 2,
+      "content": 1,
+      "two_content": 3,
+      "end": 4
+    }
+  },
+  "safety_orange": {
+    "name": "安全警示橙",
+    "description": "白色+橙色#E8701A+深灰色，适合安全培训",
+    "layouts": {
+      "title": 0,
+      "toc": 1,
+      "section": 2,
+      "content": 3,
+      "summary": 4
+    }
+  },
+  "tech_green": {
+    "name": "科技极简",
+    "description": "深灰色+青绿色#00B4D8，适合技术交流",
+    "layouts": {
+      "title": 0,
+      "contents": 1,
+      "content": 2,
+      "end": 3
+    }
+  }
+}

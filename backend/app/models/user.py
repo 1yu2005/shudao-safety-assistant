@@ -60,6 +60,7 @@ class User(Base):
     )
     rectifications = relationship("HazardRectification", back_populates="user")
     reviews_given = relationship("HazardReview", back_populates="reviewer")
+    ppt_projects = relationship("PptProject", back_populates="user")
 
     def __repr__(self) -> str:
         return f"<User(id={self.id}, username={self.username!r}, role={self.role})>"

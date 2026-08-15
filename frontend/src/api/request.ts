@@ -34,6 +34,10 @@ request.interceptors.request.use((config) => {
 // 响应拦截器
 request.interceptors.response.use(
   (response) => {
+    // 二进制流（如 PPT 下载）直接透传整个 AxiosResponse，不做业务解包
+    if (response.config.responseType === 'blob') {
+      return response
+    }
     const res = response.data as ApiResponse
     if (res.code !== 0) {
       // 业务失败：统一弹错误提示并 reject，交由调用方 catch 处理
