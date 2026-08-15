@@ -20,6 +20,7 @@ function handleLogout() {
     <!-- 左侧菜单：点击项通过 el-menu 的 router 模式直接导航到对应路由 -->
     <el-aside width="200px">
       <el-menu :default-active="route.path" router class="main-menu">
+        <el-menu-item index="/dashboard">数据看板</el-menu-item>
         <el-menu-item index="/hazards">隐患管理</el-menu-item>
         <el-menu-item index="/recognition">隐患识别</el-menu-item>
         <el-menu-item index="/ai">AI 助手</el-menu-item>

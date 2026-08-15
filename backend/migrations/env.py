@@ -12,10 +12,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.core.database import Base
 from app.models import *  # noqa: F401, F403
+from app.core.config import settings
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
+
+# 容器/部署环境用环境变量覆盖 alembic.ini 里硬编码的 127.0.0.1
+# （本地开发无环境变量时，保持 alembic.ini 默认值）
+if settings.DATABASE_URL_SYNC:
+    config.set_main_option("sqlalchemy.url", settings.DATABASE_URL_SYNC)
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

@@ -4,7 +4,8 @@
 //   ② 已登录用户访问 /login → 自动跳转主页 /
 // 路由表：
 //   /login            登录页（无需鉴权）
-//   /                 主页布局 MainLayout（需鉴权），默认重定向到 /hazards
+//   /                 主页布局 MainLayout（需鉴权），默认重定向到 /dashboard
+//     /dashboard      数据看板（Day 5 阶段二：5.2）
 //     /hazards        隐患列表
 //     /hazards/:id    隐患详情
 //     /recognition    隐患识别（图片上传 + YOLO 检测）
@@ -22,9 +23,10 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: () => import('@/layouts/MainLayout.vue'),
-    redirect: '/hazards',
+    redirect: '/dashboard',
     meta: { requiresAuth: true },
     children: [
+      { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/Dashboard.vue'), meta: { requiresAuth: true } },
       { path: 'hazards', name: 'HazardList', component: () => import('@/views/HazardList.vue'), meta: { requiresAuth: true } },
       { path: 'hazards/:id', name: 'HazardDetail', component: () => import('@/views/HazardDetail.vue'), meta: { requiresAuth: true } },
       { path: 'recognition', name: 'HazardRecognition', component: () => import('@/views/HazardRecognition.vue'), meta: { requiresAuth: true } },

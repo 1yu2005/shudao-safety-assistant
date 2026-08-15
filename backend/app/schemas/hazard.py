@@ -236,10 +236,51 @@ class MonthlyTrendItem(BaseModel):
 
 
 class StatsResponse(BaseModel):
-    """统计数据响应 Schema。"""
+    """统计数据响应 Schema（H07，Day 3 保留兼容）。"""
     by_level: Dict[str, int]  # {"critical": 5, "major": 12, "minor": 30, "slight": 18}
     by_status: Dict[str, int]  # {"pending": 8, "processing": 15, "reviewing": 10, "closed": 32, "rejected": 3}
     rectification_rate: float  # 0.0 ~ 1.0，整改率 = closed / total
     monthly_trend: List[MonthlyTrendItem]  # 近 6 个月趋势
+
+    model_config = {"from_attributes": True}
+
+
+class StatsOverview(BaseModel):
+    """看板总览响应 Schema（5.2 新增端点 /stats/overview）。"""
+    total: int  # 隐患总数
+    by_status: Dict[str, int]  # 按状态分布（补全全部枚举，缺失记 0）
+    by_level: Dict[str, int]  # 按等级分布（补全全部枚举，缺失记 0）
+    by_category: Dict[str, int]  # 按分类分布（补全全部枚举，缺失记 0）
+
+    model_config = {"from_attributes": True}
+
+
+class StatsTrendItem(BaseModel):
+    """趋势图单点响应 Schema（5.2 新增端点 /stats/trend）。"""
+    period: str  # 区间标识：day="2026-08-15" / week="2026-W33" / month="2026-08"
+    reported: int  # 区间内创建数（按 created_at 落区间）
+    closed: int  # 区间内闭环数（按 updated_at 落区间且 status=closed）
+
+    model_config = {"from_attributes": True}
+
+
+class StatsTrend(BaseModel):
+    """上报/闭环趋势响应 Schema。"""
+    data: List[StatsTrendItem]
+
+    model_config = {"from_attributes": True}
+
+
+class StatsGroupItem(BaseModel):
+    """分组统计单项响应 Schema（by-department / by-location / category-distribution 通用）。"""
+    name: str  # 分组名（部门/地点/分类），空值记「未填写」
+    count: int
+
+    model_config = {"from_attributes": True}
+
+
+class StatsGroup(BaseModel):
+    """分组统计响应 Schema。"""
+    data: List[StatsGroupItem]
 
     model_config = {"from_attributes": True}

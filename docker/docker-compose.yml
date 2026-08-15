@@ -1,4 +1,6 @@
-version: "3.8"
+# 全栈 4 服务架构（开发流程 Day5 §5.8）：mysql + redis + backend + frontend
+# frontend 容器即 Nginx（静态资源 + /api 反向代理，SSE 配置见 frontend/nginx.conf）
+# 使用：docker compose --env-file .env -f docker/docker-compose.yml up -d （项目根目录执行）
 
 services:
   mysql:
@@ -6,7 +8,7 @@ services:
     container_name: shudao-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: shudao123456
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: shudao_safety
       MYSQL_CHARSET: utf8mb4
       MYSQL_COLLATION: utf8mb4_unicode_ci
@@ -14,6 +16,7 @@ services:
       - "3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
+      # 首次启动（空数据卷）时执行建表与种子数据；之后数据卷持久化不再执行
       - ../database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
       - ../database/init_data.sql:/docker-entrypoint-initdb.d/02-init_data.sql
     command:
@@ -21,7 +24,8 @@ services:
       - --collation-server=utf8mb4_unicode_ci
       - --default-authentication-plugin=mysql_native_password
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pshudao123456"]
+      # $$ 转义：容器内展开为 MYSQL_ROOT_PASSWORD 环境变量（与上方 environment 一致）
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -41,6 +45,66 @@ services:
       timeout: 3s
       retries: 5
 
+  backend:
+    build: ../backend
+    image: shudao-backend:test
+    container_name: shudao-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      # 连接串覆盖 .env 中的 localhost 地址，指向 compose 网络内的服务名
+      DATABASE_URL: mysql+asyncmy://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/shudao_safety?charset=utf8mb4
+      DATABASE_URL_SYNC: mysql+pymysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/shudao_safety?charset=utf8mb4
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
+      QWEN_FLASH_API_KEY: ${QWEN_FLASH_API_KEY}
+      VLM_API_KEY: ${VLM_API_KEY}
+      EMBEDDING_MODEL_PATH: /models/bge-large-zh-v1.5
+      RERANKER_MODEL_PATH: /models/bge-reranker-base
+      PPT_OUTPUT_DIR: /app/ppt_outputs
+      PPT_TEMPLATE_DIR: /app/templates/ppt
+      UPLOAD_DIR: /app/uploads
+      CORS_ORIGINS: "*"
+    volumes:
+      # BGE 模型只读挂载（宿主路径由根目录 .env 提供）
+      - ${BGE_LARGE_PATH}:/models/bge-large-zh-v1.5:ro
+      - ${BGE_RERANKER_PATH}:/models/bge-reranker-base:ro
+      # Milvus Lite 持久化：宿主目录 bind mount（首次需先创建宿主目录，见 DEPLOY.md）
+      - ../backend/milvus_data.db:/app/milvus_data.db
+      - ppt_outputs:/app/ppt_outputs
+      - uploads:/app/uploads
+    deploy:
+      # GPU 方案（本机 NVIDIA + torch cu128）；无 GPU 服务器删除本块并使用 CPU 版 Dockerfile
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  frontend:
+    build: ../frontend
+    image: shudao-frontend:test
+    container_name: shudao-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
 volumes:
   mysql_data:
   redis_data:
+  ppt_outputs:
+  uploads:

@@ -120,9 +120,12 @@ def create_app() -> FastAPI:
     )
 
     # ---------- 路由注册 ----------
-    from app.api.v1 import ai, auth, upload, hazards, users, recognition, ai_session, ai_chat, ppt
+    from app.api.v1 import ai, auth, upload, hazards, users, recognition, ai_session, ai_chat, ppt, hazard_stats
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["认证"])
     app.include_router(upload.router, prefix="/api/v1/upload", tags=["文件上传"])
+    # 统计路由必须先于 hazards 注册：hazards 含动态段 /{hazard_id}，后注册者匹配靠前，
+    # 若反序则 /stats/overview 会被当作 hazard_id 解析失败（hazards.py H07 内部同理）
+    app.include_router(hazard_stats.router, prefix="/api/v1/hazards", tags=["统计"])
     app.include_router(hazards.router, prefix="/api/v1/hazards", tags=["隐患管理"])
     app.include_router(users.router, prefix="/api/v1/users", tags=["用户"])
     app.include_router(ai.router, prefix="/api/v1/ai", tags=["AI 能力"])

@@ -1,0 +1,19 @@
+# ============================================================
+# 构建上下文排除项：避免 .env / 数据 / 模型 / 虚拟环境进入镜像
+# ============================================================
+__pycache__/
+*.pyc
+.env
+.venv/
+venv/
+uploads/
+ppt_outputs/
+output/
+logs/
+milvus_data.db
+*.db
+tests/
+test_*.py
+inspect_*.py
+.ultralytics/
+yolov8n.pt.pt
