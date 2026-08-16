@@ -72,3 +72,18 @@ export const getTemplates = () => {
 export const deleteProject = (id: number) => {
   return request.delete(`/ppt/projects/${id}`)
 }
+
+/**
+ * 查询百度 AI PPT 引擎当日免费额度（用于生成前引擎/额度提示）
+ */
+export interface PptQuotaInfo {
+  engine: 'qianfan' | 'local'
+  configured: boolean
+  used: number
+  limit: number
+  remaining: number
+}
+
+export const getPptQuota = () => {
+  return request.get<PptQuotaInfo>('/ppt/quota')
+}

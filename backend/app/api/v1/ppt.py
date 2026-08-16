@@ -41,6 +41,7 @@ from app.schemas.ppt import (
 from app.services.ppt_generator import PPTGenerator
 from app.services.ppt_service import PPTService
 from app.services.ppt_template_service import PPTTemplateService
+from app.services.qianfan_ppt_service import qianfan_ppt_service
 
 router = APIRouter()
 
@@ -170,14 +171,50 @@ async def start_generation(
     return success_response(data={"project_id": project_id, "status": "generating"})
 
 
+async def _mark_completed(project_id: int, file_path: str, outline: dict):
+    """独立 session 更新项目为完成态（百度/本地两引擎共用）。"""
+    async with async_session() as db:
+        project = await db.get(PptProject, project_id)
+        if project is not None:
+            project.status = "completed"
+            project.file_path = file_path
+            project.outline = outline  # 回写增强后的逐页内容
+            await db.commit()
+
+
 async def _generate_ppt_async(project_id: int, user_id: int, outline: dict, template: str):
-    """后台生成：逐页 LLM 内容 → python-pptx 渲染 → 更新状态。
+    """后台生成：百度千帆 AI PPT 主引擎 → 失败自动回退本地渲染（兜底）。
 
     重要：使用独立 Session（async_session 新建），不可复用请求级 session
-    （契约注意事项 3）；进度按已生成页数/总页数写入内存缓存。
-    异常处理：任一步失败置 failed，failed 允许重新生成。
+    （契约注意事项 3）；进度按阶段写入内存缓存。
+    异常处理：两引擎均失败时置 failed，failed 允许重新生成。
     """
     try:
+        # ---- 主引擎：百度千帆 AI PPT（每日免费 10 次） ----
+        used, limit = await qianfan_ppt_service.get_daily_quota()
+        if qianfan_ppt_service.is_configured() and used < limit:
+            try:
+                outline_md = qianfan_ppt_service.outline_to_markdown(outline)
+                await qianfan_ppt_service.consume_quota()  # 占用一次当日额度
+                _progress_cache[project_id] = {"progress": 5, "detail": "正在提交百度 AI 生成"}
+                ppt_url = await qianfan_ppt_service.generate(
+                    outline_md,
+                    query=outline.get("title", ""),
+                    title=outline.get("title", ""),
+                    progress_cb=lambda p, d: _progress_cache.update(
+                        {project_id: {"progress": p, "detail": d}}
+                    ),
+                )
+                _progress_cache[project_id] = {"progress": 90, "detail": "正在下载 PPT 文件"}
+                file_path = await qianfan_ppt_service.download_ppt(ppt_url, project_id, user_id)
+                await _mark_completed(project_id, file_path, outline)
+                logger.info(f"PPT 生成完成（百度引擎） project_id={project_id}")
+                return
+            except Exception as e:
+                logger.warning("百度 AI PPT 生成失败，回退本地渲染 project_id={}: {}", project_id, e)
+                _progress_cache[project_id] = {"progress": 0, "detail": "百度引擎不可用，切换本地渲染"}
+
+        # ---- 兜底引擎：现有本地渲染（python-pptx） ----
         slides = outline.get("slides", [])
         total = max(len(slides), 1)
         _progress_cache[project_id] = {"progress": 0, "detail": "正在生成幻灯片内容"}
@@ -198,17 +235,8 @@ async def _generate_ppt_async(project_id: int, user_id: int, outline: dict, temp
         file_path = ppt_generator.generate_ppt(
             project_id=project_id, user_id=user_id, outline=outline, template_id=template
         )
-
-        # 3. 独立 session 更新状态与文件路径
-        async with async_session() as db:
-            project = await db.get(PptProject, project_id)
-            if project is not None:
-                project.status = "completed"
-                project.file_path = file_path
-                project.outline = outline  # 回写增强后的逐页内容
-                await db.commit()
-
-        logger.info(f"PPT 生成完成 project_id={project_id}")
+        await _mark_completed(project_id, file_path, outline)
+        logger.info(f"PPT 生成完成（本地引擎） project_id={project_id}")
 
     except Exception as e:
         logger.exception(f"PPT 生成失败 project_id={project_id}: {e}")
@@ -255,6 +283,27 @@ async def get_generation_status(
             "created_at": project.created_at,
         }
     )
+
+
+# ========== 4.5 百度 AI PPT 引擎额度查询 ==========
+@router.get("/quota", summary="查询百度 AI PPT 引擎当日免费额度")
+async def get_ppt_quota(
+    current_user: User = Depends(get_current_user),
+):
+    """返回 {engine, configured, used, limit, remaining}，供前端引擎/额度提示。
+
+    仅读 Redis 计数，不涉及任何密钥；engine=qianfan 表示下一单将走百度引擎。
+    """
+    configured = qianfan_ppt_service.is_configured()
+    used, limit = await qianfan_ppt_service.get_daily_quota()
+    remaining = max(limit - used, 0)
+    return success_response(data={
+        "engine": "qianfan" if configured and remaining > 0 else "local",
+        "configured": configured,
+        "used": used,
+        "limit": limit,
+        "remaining": remaining,
+    })
 
 
 # ========== 5. 下载 PPT ==========

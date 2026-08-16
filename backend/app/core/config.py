@@ -90,6 +90,14 @@ class Settings(BaseSettings):
     PPT_TEMPLATE_DIR: str = "templates/ppt"  # PPT 模板 .pptx 存放目录（Day 5 使用）
     PPT_BATCH_SIZE: int = 3  # PPT 逐页内容生成并发批次（G1：原 ppt.py 硬编码 batch_size=3）
 
+    # ---------- 百度千帆 AI PPT（主生成引擎，每日免费 10 次） ----------
+    QIANFAN_PPT_API_KEY: str = ""  # 千帆 AI PPT key（bce-v3/ 开头；未配置时自动走本地渲染兜底）
+    QIANFAN_PPT_BASE_URL: str = "https://qianfan.baidubce.com/v2/tools/ai_ppt"  # 千帆 AI PPT 端点
+    QIANFAN_PPT_DAILY_LIMIT: int = 10  # 每日免费生成次数上限
+    QIANFAN_PPT_TPL_ID: int = 102322  # 默认模板 id（商务风格，get_ppt_theme 查询）
+    QIANFAN_PPT_STYLE_ID: int = 0  # 默认风格 id
+    QIANFAN_PPT_TIMEOUT: int = 300  # SSE 生成总超时（秒），默认 5 分钟
+
     # ---------- PPT 渲染样式（G1 配置外置） ----------
     FONT_NAME: str = "微软雅黑"  # PPT 中英文渲染字体（latin/ea/cs 三处均设置）
     TITLE_FONT_SIZE: int = 32  # PPT 标题字号（pt），契约：32pt

@@ -77,6 +77,19 @@
           </el-form-item>
         </el-form>
         
+        <!-- 生成引擎与额度提示（百度 AI 主引擎 / 本地渲染兜底） -->
+        <el-alert
+          v-if="quotaInfo"
+          :title="quotaInfo.engine === 'qianfan'
+            ? `本次生成将使用百度 AI 排版引擎（今日剩余免费额度 ${quotaInfo.remaining} 次）`
+            : quotaInfo.configured
+              ? '今日百度 AI 免费额度已用完，将自动切换本地渲染引擎'
+              : '百度 AI 引擎不可用，将使用本地渲染引擎'"
+          :type="quotaInfo.engine === 'qianfan' ? 'info' : 'warning'"
+          :closable="false"
+          show-icon
+        />
+        
         <div class="step-actions">
           <el-button type="primary" @click="handleStep1Submit" :loading="generating">
             生成大纲
@@ -172,6 +185,11 @@
           <div class="generating-info">
             <h3>{{ currentProject?.title }}</h3>
             <el-text type="info">预计需要 2-5 分钟</el-text>
+            <div v-if="quotaInfo" class="engine-tip">
+              <el-tag :type="quotaInfo.engine === 'qianfan' ? 'success' : 'info'" size="small">
+                {{ quotaInfo.engine === 'qianfan' ? '百度 AI 引擎' : '本地渲染引擎' }}
+              </el-tag>
+            </div>
           </div>
           
           <el-progress 
@@ -273,7 +291,9 @@ import {
   downloadPPT as downloadPPTApi,
   getTemplates,
   deleteProject,
+  getPptQuota,
 } from '@/api/ppt'
+import type { PptQuotaInfo } from '@/api/ppt'
 
 // 定义项目数据类型
 interface PptProject {
@@ -308,6 +328,8 @@ const defaultDetailText = computed(() =>
 )
 const showPreview = ref(false)
 const statusPolling = ref<any>(null)
+// 百度 AI PPT 引擎当日额度（onMounted 与确认生成时刷新）
+const quotaInfo = ref<PptQuotaInfo | null>(null)
 
 // ========== 步骤1表单 ==========
 const step1FormRef = ref()
@@ -336,6 +358,7 @@ const step1Rules = {
 // ========== 生命周期 ==========
 onMounted(async () => {
   await loadTemplates()
+  await loadQuota()
 })
 
 onUnmounted(() => {
@@ -360,6 +383,16 @@ const loadTemplates = async () => {
   } catch (error) {
     ElMessage.error('加载模板失败')
     templates.value = []
+  }
+}
+
+// 加载百度 AI PPT 引擎额度（失败不打断页面，按未配置处理）
+const loadQuota = async () => {
+  try {
+    const response = await getPptQuota()
+    quotaInfo.value = response.data
+  } catch {
+    quotaInfo.value = null
   }
 }
 
@@ -413,6 +446,9 @@ const handleStep2Submit = async () => {
     // 1. 保存并确认大纲（后端 status → outline_confirmed）
     await updateOutline(currentProject.value.id, currentProject.value.outline)
     currentProject.value.status = 'outline_confirmed'
+    
+    // 1.5 刷新引擎额度（决定本次走百度引擎还是本地引擎，用于步骤3提示）
+    await loadQuota()
     
     // 2. 触发后台生成（后端 status → generating，随后可轮询进度）
     await submitGenerate(currentProject.value.id)
@@ -737,6 +773,10 @@ const addSlide = () => {
 
 .generating-tips {
   margin-top: 20px;
+}
+
+.engine-tip {
+  margin-top: 8px;
 }
 
 .completion-content {
