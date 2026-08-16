@@ -2,7 +2,7 @@
 -- users：系统用户
 -- ============================================================
 CREATE TABLE IF NOT EXISTS users (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id          INT AUTO_INCREMENT PRIMARY KEY,
     username    VARCHAR(50)  NOT NULL UNIQUE COMMENT '登录用户名',
     password_hash VARCHAR(255) NOT NULL COMMENT 'BCrypt 密码哈希',
     real_name   VARCHAR(50)  NOT NULL COMMENT '真实姓名',
@@ -25,8 +25,8 @@ CREATE TABLE IF NOT EXISTS users (
 -- hazards：隐患主表
 -- ============================================================
 CREATE TABLE IF NOT EXISTS hazards (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    reporter_id BIGINT       NOT NULL COMMENT '上报人 ID',
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    reporter_id INT       NOT NULL COMMENT '上报人 ID',
     title       VARCHAR(200) NOT NULL COMMENT '隐患标题',
     description TEXT         NOT NULL COMMENT '隐患详细描述',
     level       VARCHAR(20)  NOT NULL COMMENT '隐患等级：critical/major/minor/slight',
@@ -47,10 +47,10 @@ CREATE TABLE IF NOT EXISTS hazards (
 -- hazard_assignments：隐患派单记录
 -- ============================================================
 CREATE TABLE IF NOT EXISTS hazard_assignments (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    hazard_id   BIGINT   NOT NULL COMMENT '隐患 ID',
-    assigner_id BIGINT   NULL COMMENT '派单人 ID',
-    assignee_id BIGINT   NOT NULL COMMENT '责任人 ID',
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    hazard_id   INT   NOT NULL COMMENT '隐患 ID',
+    assigner_id INT   NULL COMMENT '派单人 ID',
+    assignee_id INT   NOT NULL COMMENT '责任人 ID',
     deadline    DATETIME NOT NULL COMMENT '整改截止日期',
     assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '派单时间',
     FOREIGN KEY (hazard_id)   REFERENCES hazards(id) ON DELETE CASCADE,
@@ -64,9 +64,9 @@ CREATE TABLE IF NOT EXISTS hazard_assignments (
 -- hazard_rectifications：整改反馈记录
 -- ============================================================
 CREATE TABLE IF NOT EXISTS hazard_rectifications (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    hazard_id   BIGINT       NOT NULL COMMENT '隐患 ID',
-    user_id     BIGINT       NULL COMMENT '整改人 ID',
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    hazard_id   INT       NOT NULL COMMENT '隐患 ID',
+    user_id     INT       NULL COMMENT '整改人 ID',
     description TEXT         NOT NULL COMMENT '整改措施描述',
     images      JSON         COMMENT '整改后图片 URL 列表',
     submitted_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '提交时间',
@@ -79,9 +79,9 @@ CREATE TABLE IF NOT EXISTS hazard_rectifications (
 -- hazard_reviews：验收记录
 -- ============================================================
 CREATE TABLE IF NOT EXISTS hazard_reviews (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    hazard_id   BIGINT       NOT NULL COMMENT '隐患 ID',
-    reviewer_id BIGINT       NOT NULL COMMENT '审核人 ID',
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    hazard_id   INT       NOT NULL COMMENT '隐患 ID',
+    reviewer_id INT       NOT NULL COMMENT '审核人 ID',
     result      VARCHAR(20)  NOT NULL COMMENT '验收结果：approved/rejected',
     comment     TEXT         COMMENT '审核意见',
     reviewed_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '审核时间',
@@ -94,8 +94,8 @@ CREATE TABLE IF NOT EXISTS hazard_reviews (
 -- chat_sessions：AI 对话会话
 -- ============================================================
 CREATE TABLE IF NOT EXISTS chat_sessions (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    user_id     BIGINT       NOT NULL COMMENT '用户 ID',
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    user_id     INT       NOT NULL COMMENT '用户 ID',
     title       VARCHAR(200) NOT NULL DEFAULT '新会话' COMMENT '会话标题（自动生成或手动修改）',
     created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -108,8 +108,8 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
 -- chat_messages：AI 对话消息
 -- ============================================================
 CREATE TABLE IF NOT EXISTS chat_messages (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    session_id  BIGINT       NOT NULL COMMENT '会话 ID',
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    session_id  INT       NOT NULL COMMENT '会话 ID',
     role        VARCHAR(20)  NOT NULL COMMENT '角色：user/assistant',
     content     TEXT         NOT NULL COMMENT '消息内容',
     sources     JSON         COMMENT 'AI 回答引用的知识来源，格式：[{"title":"...","content":"...","chunk_id":"..."}]',
@@ -124,8 +124,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 -- ppt_projects：PPT 制作项目
 -- ============================================================
 CREATE TABLE IF NOT EXISTS ppt_projects (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    user_id     BIGINT       NOT NULL COMMENT '用户 ID',
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    user_id     INT       NOT NULL COMMENT '用户 ID',
     theme       VARCHAR(200) NOT NULL COMMENT '讲座主题',
     outline     JSON         COMMENT 'AI 生成的大纲 JSON',
     template    VARCHAR(50)  COMMENT '模板选择：business_blue/safety_orange/tech_green',
@@ -142,11 +142,11 @@ CREATE TABLE IF NOT EXISTS ppt_projects (
 -- audit_logs：敏感操作审计日志（D4）
 -- ============================================================
 CREATE TABLE IF NOT EXISTS audit_logs (
-    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    user_id     BIGINT       NOT NULL COMMENT '操作人 ID',
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    user_id     INT       NOT NULL COMMENT '操作人 ID',
     action_type VARCHAR(50)  NOT NULL COMMENT '操作类型：user_role_change/user_disable/user_enable/password_change/user_approve/user_reject',
     target_type VARCHAR(50)  NOT NULL COMMENT '目标资源类型：user/...',
-    target_id   BIGINT       NULL COMMENT '目标资源 ID',
+    target_id   INT       NULL COMMENT '目标资源 ID',
     details     JSON         COMMENT '操作详情（旧值/新值等，不含密码明文/哈希）',
     ip_address  VARCHAR(45)  NULL COMMENT '操作来源 IP',
     user_agent  VARCHAR(500) NULL COMMENT 'User-Agent',

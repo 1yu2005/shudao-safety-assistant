@@ -17,13 +17,13 @@ PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- 2) E1 消息通知表
 CREATE TABLE IF NOT EXISTS notifications (
-    id           BIGINT       NOT NULL AUTO_INCREMENT,
-    user_id      BIGINT       NOT NULL COMMENT '接收人 ID',
+    id           INT       NOT NULL AUTO_INCREMENT,
+    user_id      INT       NOT NULL COMMENT '接收人 ID',
     type         VARCHAR(20)  NOT NULL COMMENT '通知类型：hazard_assign/hazard_rectify/hazard_review/register_approve/system',
     title        VARCHAR(100) NOT NULL COMMENT '通知标题',
     content      VARCHAR(500) NOT NULL COMMENT '通知正文',
     related_type VARCHAR(50)  NULL COMMENT '关联资源类型：hazard/user/...',
-    related_id   BIGINT       NULL COMMENT '关联资源 ID',
+    related_id   INT       NULL COMMENT '关联资源 ID',
     is_read      TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '是否已读：1=已读 0=未读',
     created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (id),
@@ -33,8 +33,8 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 -- 3) B2 密码重置令牌表
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
-    id         BIGINT       NOT NULL AUTO_INCREMENT,
-    user_id    BIGINT       NOT NULL COMMENT '申请重置的用户 ID',
+    id         INT       NOT NULL AUTO_INCREMENT,
+    user_id    INT       NOT NULL COMMENT '申请重置的用户 ID',
     token_hash CHAR(64)     NOT NULL COMMENT '令牌 SHA-256 摘要（不存明文）',
     expires_at DATETIME     NOT NULL COMMENT '过期时间',
     used       TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '是否已使用（一次性）',
@@ -46,14 +46,14 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 
 -- 4) E4/H2 知识库文档表
 CREATE TABLE IF NOT EXISTS knowledge_documents (
-    id          BIGINT       NOT NULL AUTO_INCREMENT,
+    id          INT       NOT NULL AUTO_INCREMENT,
     filename    VARCHAR(255) NOT NULL COMMENT '文件名（含扩展名）',
     doc_type    VARCHAR(20)  NOT NULL DEFAULT 'regulation' COMMENT '文档类型：law/regulation/case',
     file_path   VARCHAR(500) NOT NULL COMMENT '源文件绝对路径',
     status      VARCHAR(20)  NOT NULL DEFAULT 'pending' COMMENT '索引状态：pending/indexed/failed',
     version     INT          NOT NULL DEFAULT 1 COMMENT '版本号：同名重新上传 +1',
     chunk_count INT          NULL COMMENT '该文档产出的 chunk 数',
-    uploaded_by BIGINT       NULL COMMENT '上传人 ID',
+    uploaded_by INT       NULL COMMENT '上传人 ID',
     created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '上传时间',
     updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (id),
@@ -63,14 +63,14 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
 
 -- 5) E5 PPT 模板表
 CREATE TABLE IF NOT EXISTS ppt_templates (
-    id          BIGINT       NOT NULL AUTO_INCREMENT,
+    id          INT       NOT NULL AUTO_INCREMENT,
     template_id VARCHAR(50)  NOT NULL COMMENT '模板标识（唯一）',
     name        VARCHAR(100) NOT NULL COMMENT '模板显示名称',
     description VARCHAR(255) NULL COMMENT '模板描述',
     file_path   VARCHAR(500) NOT NULL COMMENT '模板 .pptx 文件绝对路径',
     is_default  TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '是否为默认模板',
     is_builtin  TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '是否内置模板（内置不可删除）',
-    created_by  BIGINT       NULL COMMENT '上传人 ID',
+    created_by  INT       NULL COMMENT '上传人 ID',
     created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '上传时间',
     PRIMARY KEY (id),
     UNIQUE KEY uk_template_id (template_id)

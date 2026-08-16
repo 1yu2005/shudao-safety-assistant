@@ -30,8 +30,8 @@ PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- 2) F10 LLM 调用日志表（成本统计）
 CREATE TABLE IF NOT EXISTS llm_call_logs (
-    id               BIGINT        NOT NULL AUTO_INCREMENT,
-    user_id          BIGINT        NULL COMMENT '发起用户 ID（后台任务可为空）',
+    id               INT        NOT NULL AUTO_INCREMENT,
+    user_id          INT        NULL COMMENT '发起用户 ID（后台任务可为空）',
     scene            VARCHAR(30)   NOT NULL COMMENT '调用场景：chat/ppt_outline/ppt_content/vlm',
     model            VARCHAR(50)   NOT NULL COMMENT '实际使用的模型名',
     status           VARCHAR(10)   NOT NULL DEFAULT 'ok' COMMENT '结果：ok/error/timeout',
