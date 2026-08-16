@@ -3,7 +3,7 @@
         并根据「当前用户角色 + 隐患状态」动态显示操作按钮：
           - 派单：admin/safety_officer 在 pending 状态
           - 整改反馈：当前责任人在 processing/rejected 状态
-          - 验收：admin/safety_officer 在 reviewing 状态
+          - 验收：admin/safety_officer 在 reviewing 状态（当前责任人不显示，避免自审）
   数据：H03 详情接口（含 timeline/current_assignment），图片直接使用后端返回的相对路径 /uploads/*。 -->
 <template>
   <div class="hazard-detail">
@@ -289,11 +289,13 @@ const canRectify = computed(
     detail.value?.hazard.current_assignee_id === currentUser.value?.id,
 )
 
-// 验收：reviewing 状态，admin/safety_officer 可操作
+// 验收：reviewing 状态，admin/safety_officer 可操作；
+// 该单当前责任人不允许验收自己的整改（职责分离，与后端 review 校验一致）
 const canReview = computed(
   () =>
     detail.value?.hazard.status === 'reviewing' &&
-    (currentUser.value?.role === 'admin' || currentUser.value?.role === 'safety_officer'),
+    (currentUser.value?.role === 'admin' || currentUser.value?.role === 'safety_officer') &&
+    detail.value?.hazard.current_assignee_id !== currentUser.value?.id,
 )
 
 // ---- 数据加载 ----

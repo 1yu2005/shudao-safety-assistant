@@ -448,7 +448,21 @@ class HazardService:
         if hazard.status != "reviewing":
             raise BizException(code=4001, message="只有待验收状态的隐患可以验收")
 
-        # 3. 查询审核人姓名
+        # 3. 职责分离（SoD）：该隐患当前责任人不允许验收自己整改的单，
+        #    避免「既当运动员又当裁判」失去监督意义（与 rectify 的 assignee 身份校验口径一致）。
+        latest_assignment = max(
+            hazard.assignments,
+            key=lambda assignment: (assignment.assigned_at, assignment.id),
+            default=None,
+        )
+        if latest_assignment and latest_assignment.assignee_id == operator_id:
+            raise BizException(
+                code=1003,
+                message="您是该隐患的责任人，不能验收自己整改的隐患",
+                http_status=403,
+            )
+
+        # 4. 查询审核人姓名
         user_result = await self.db.execute(select(User).where(User.id == operator_id))
         reviewer = user_result.scalar_one()
 
@@ -475,12 +489,7 @@ class HazardService:
             hazard.status = "rejected"
 
         # E1：验收结果通知——驳回通知责任人（需重新整改），
-        # 通过则同时通知上报人（隐患已闭环）。
-        latest_assignment = max(
-            hazard.assignments,
-            key=lambda assignment: (assignment.assigned_at, assignment.id),
-            default=None,
-        )
+        # 通过则同时通知上报人（隐患已闭环）。latest_assignment 已在步骤 3 计算。
         if data.result == "rejected" and latest_assignment is not None:
             await notify_user(
                 self.db,
@@ -505,7 +514,7 @@ class HazardService:
         await self._commit_with_lock()
         await self.db.refresh(review)  # 回填 id / reviewed_at
 
-        # 7. 返回验收结果
+        # 8. 返回验收结果
         return ReviewResponse.model_validate({
             "id": review.id,
             "result": review.result,

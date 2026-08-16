@@ -341,3 +341,40 @@ def test_review_reject_requires_comment_service_guard():
             operator_role="admin",
         ))
     assert exc.value.code == 1001
+
+
+def test_review_assignee_cannot_review_own():
+    # 职责分离（SoD）：该单当前责任人不允许验收自己整改的隐患（自审拦截）
+    hazard = _hazard_with_assignment("reviewing", assignee_id=101)
+    db = FakeDB()
+    db.set_hazard(hazard)
+    db.set_user(User(id=101, role="safety_officer", real_name="责任人"))
+    svc = HazardService(db)
+
+    with pytest.raises(BizException) as exc:
+        _run(svc.review(
+            hazard_id=1,
+            data=ReviewSubmitRequest(result="approved", comment="整改到位"),
+            operator_id=101,  # 正是该单最新 assignment 的责任人
+            operator_role="safety_officer",
+        ))
+    assert exc.value.code == 1003
+    assert exc.value.http_status == 403
+
+
+def test_review_non_assignee_safety_officer_allowed():
+    # 非责任人的安全员可正常验收（防止职责分离约束过度）
+    hazard = _hazard_with_assignment("reviewing", assignee_id=101)
+    db = FakeDB()
+    db.set_hazard(hazard)
+    db.set_user(User(id=202, role="safety_officer", real_name="审核员"))
+    svc = HazardService(db)
+
+    resp = _run(svc.review(
+        hazard_id=1,
+        data=ReviewSubmitRequest(result="approved", comment="整改到位"),
+        operator_id=202,  # 非该单责任人
+        operator_role="safety_officer",
+    ))
+    assert hazard.status == "closed"
+    assert resp.result == "approved"
