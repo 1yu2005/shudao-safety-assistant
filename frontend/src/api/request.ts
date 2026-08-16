@@ -165,6 +165,9 @@ export function post<T = any>(url: string, data?: any): Promise<ApiResponse<T>> 
 export function put<T = any>(url: string, data?: any): Promise<ApiResponse<T>> {
   return request.put(url, data) as unknown as Promise<ApiResponse<T>>
 }
+export function patch<T = any>(url: string, data?: any): Promise<ApiResponse<T>> {
+  return request.patch(url, data) as unknown as Promise<ApiResponse<T>>
+}
 export function del<T = any>(url: string): Promise<ApiResponse<T>> {
   return request.delete(url) as unknown as Promise<ApiResponse<T>>
 }

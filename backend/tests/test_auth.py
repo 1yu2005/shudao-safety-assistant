@@ -92,7 +92,7 @@ def test_register_valid():
     req = RegisterRequest(
         username="newuser", password="admin123", real_name="新用户"
     )
-    assert req.role is None  # role 由服务端硬编码，请求不带
+    assert not hasattr(req, "role")  # schema 不接受 role，越权字段被拦截（role 由服务端硬编码）
 
 
 def test_register_missing_real_name():

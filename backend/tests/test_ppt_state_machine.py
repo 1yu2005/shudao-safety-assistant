@@ -97,5 +97,5 @@ def test_start_generation_allowed_from_failed(monkeypatch):
     ))
     assert project.status == "generating"
     assert db.committed
-    assert resp.data["status"] == "generating"
+    assert resp["data"]["status"] == "generating"
     assert len(spawned) == 1  # 后台任务被安排

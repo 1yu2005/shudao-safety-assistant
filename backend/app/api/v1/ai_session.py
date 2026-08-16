@@ -26,8 +26,15 @@ router = APIRouter(prefix="/ai/sessions", tags=["AI会话"])
 
 
 async def _get_owned_session(session_id: int, user: User, db: AsyncSession) -> ChatSession:
-    """按 ID 取会话并校验归属，越权直接 404（不暴露会话存在性）。"""
-    result = await db.execute(select(ChatSession).where(ChatSession.id == session_id))
+    """按 ID 取会话并校验归属，越权直接 404（不暴露会话存在性）。
+
+    通过 selectinload 预加载 messages：SessionOut 序列化会访问该关系，
+    异步下懒加载会触发 MissingGreenlet。
+    """
+    result = await db.execute(
+        select(ChatSession)
+        .options(selectinload(ChatSession.messages))
+        .where(ChatSession.id == session_id))
     s = result.scalar_one_or_none()
     if s is None or s.user_id != user.id:
         raise BizException(code=5001, message="会话不存在", http_status=404)
@@ -41,7 +48,8 @@ async def create_session(db: AsyncSession = Depends(get_db),
     s = ChatSession(user_id=user.id, title="新对话")
     db.add(s)
     await db.commit()
-    await db.refresh(s)
+    # 预加载 messages（新建会话必然为空）：避免 SessionOut 序列化触发异步懒加载
+    await db.refresh(s, attribute_names=["messages"])
     return success_response(data=SessionOut.model_validate(s).model_dump())
 
 

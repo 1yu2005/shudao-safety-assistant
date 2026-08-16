@@ -211,7 +211,7 @@ def test_rectify_success():
 
     rect = _run(svc.rectify(
         hazard_id=1,
-        data=RectificationSubmitRequest(description="已更换损坏部件", images=[]),
+        data=RectificationSubmitRequest(description="已更换损坏部件并完成现场复查", images=[]),
         operator_id=101,  # 最新 assignment 的责任人
     ))
     assert hazard.status == "reviewing"
@@ -229,7 +229,7 @@ def test_rectify_wrong_state():
     with pytest.raises(BizException) as exc:
         _run(svc.rectify(
             hazard_id=1,
-            data=RectificationSubmitRequest(description="整改", images=[]),
+            data=RectificationSubmitRequest(description="按要求完成现场整改并提交反馈", images=[]),
             operator_id=101,
         ))
     assert exc.value.code == 4001
@@ -244,7 +244,7 @@ def test_rectify_not_assignee():
     with pytest.raises(BizException) as exc:
         _run(svc.rectify(
             hazard_id=1,
-            data=RectificationSubmitRequest(description="整改", images=[]),
+            data=RectificationSubmitRequest(description="按要求完成现场整改并提交反馈", images=[]),
             operator_id=999,  # 不是责任人
         ))
     assert exc.value.code == 4003

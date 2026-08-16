@@ -144,6 +144,31 @@ export function getLlmCosts(days = 7) {
   return get('/admin/llm/costs', { days })
 }
 
+// ---- AI 问答反馈统计（点赞/点踩消费端） ----
+
+// 最近被点踩的消息项
+export interface DislikedMessageItem {
+  id: number
+  session_id: number
+  content: string
+  feedback: number
+  created_at: string | null
+}
+
+// AI 问答反馈统计结果
+export interface AIFeedbackStats {
+  total_feedback: number
+  liked: number
+  disliked: number
+  liked_rate: number
+  recent_disliked: DislikedMessageItem[]
+}
+
+// 管理员：AI 问答反馈统计（赞/踩条数 + 点赞率 + 最近被踩消息）
+export function getAIFeedbackStats() {
+  return get<AIFeedbackStats>('/admin/ai/feedback-stats')
+}
+
 // ---- E4 知识库管理 ----
 
 export interface KnowledgeDocItem {

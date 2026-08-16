@@ -6,14 +6,17 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getDashboardStats, getLlmCosts } from '@/api/admin'
-import type { DashboardStats } from '@/api/admin'
+import { getDashboardStats, getLlmCosts, getAIFeedbackStats } from '@/api/admin'
+import type { DashboardStats, AIFeedbackStats } from '@/api/admin'
 
 const stats = ref<DashboardStats | null>(null)
 const loading = ref(false)
 
 // F10：LLM 成本看板（近 7 天）
 const llmCosts = ref<any>(null)
+
+// AI 问答反馈统计（赞/踩条数 + 点赞率 + 最近被踩消息）
+const aiFeedback = ref<AIFeedbackStats | null>(null)
 
 const statusLabels: Record<string, string> = {
   pending: '待处理',
@@ -42,6 +45,12 @@ async function load() {
       llmCosts.value = costRes.data
     } catch {
       // 成本统计接口异常不阻塞控制台整体展示
+    }
+    try {
+      const feedbackRes = await getAIFeedbackStats()
+      aiFeedback.value = feedbackRes.data
+    } catch {
+      // 反馈统计接口异常不阻塞控制台整体展示
     }
   } catch (e: any) {
     ElMessage.error('加载统计数据失败：' + e.message)
@@ -157,6 +166,48 @@ function trendBarHeight(count: number, max: number): string {
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- AI 问答反馈统计（点赞/点踩消费端） -->
+    <el-row :gutter="16" style="margin-top: 16px">
+      <el-col :span="24">
+        <el-card header="AI 回答质量反馈">
+          <template v-if="aiFeedback">
+            <div class="cost-summary">
+              <div class="cost-item">
+                <div class="cost-value">{{ aiFeedback.liked }}</div>
+                <div class="cost-label">点赞数</div>
+              </div>
+              <div class="cost-item">
+                <div class="cost-value">{{ aiFeedback.disliked }}</div>
+                <div class="cost-label">点踩数</div>
+              </div>
+              <div class="cost-item">
+                <div class="cost-value">{{ Math.round(aiFeedback.liked_rate * 100) }}%</div>
+                <div class="cost-label">点赞率</div>
+              </div>
+              <div class="cost-item">
+                <div class="cost-value">{{ aiFeedback.total_feedback }}</div>
+                <div class="cost-label">总反馈数</div>
+              </div>
+            </div>
+            <template v-if="aiFeedback.recent_disliked?.length">
+              <div class="disliked-title">最近被点踩的回答</div>
+              <el-table :data="aiFeedback.recent_disliked" size="small">
+                <el-table-column label="消息 ID" prop="id" width="90" align="right" />
+                <el-table-column label="回答内容（截断）" prop="content" show-overflow-tooltip />
+                <el-table-column label="时间" width="170">
+                  <template #default="{ row }">
+                    {{ row.created_at ? new Date(row.created_at).toLocaleString() : '-' }}
+                  </template>
+                </el-table-column>
+              </el-table>
+            </template>
+            <el-empty v-else description="暂无被点踩的回答" />
+          </template>
+          <el-empty v-else description="暂无反馈数据" />
+        </el-card>
+      </el-col>
+    </el-row>
   </div>
 </template>
 
@@ -228,5 +279,11 @@ function trendBarHeight(count: number, max: number): string {
   color: #999;
   font-size: 12px;
   margin-top: 2px;
+}
+.disliked-title {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #666;
 }
 </style>

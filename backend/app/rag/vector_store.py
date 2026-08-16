@@ -19,11 +19,23 @@ EMB_DIM = 1024                        # BGE 向量维度
 
 class VectorStore:
     """Milvus Lite 封装：初始化 / 写入 / 检索 / 重建。
-    类比：向量库是「带指纹的档案柜」，按语义相似度取档。"""
+    类比：向量库是「带指纹的档案柜」，按语义相似度取档。
+
+    连接为惰性初始化：MilvusClient 在首次访问 client 时才建立，
+    避免模块 import 即产生连接副作用（测试收集、启动探测无 Milvus 时不失败）。
+    """
 
     def __init__(self, uri: str = MILVUS_URI):
-        self.client = MilvusClient(uri=uri)
-        self._ensure_collection_exists()
+        self._uri = uri
+        self._client = None
+
+    @property
+    def client(self):
+        """首次访问时建立连接并确保集合存在（幂等）。"""
+        if self._client is None:
+            self._client = MilvusClient(uri=self._uri)
+            self._ensure_collection_exists()
+        return self._client
 
     def _ensure_collection_exists(self) -> None:
         """集合已存在则直接复用，否则创建（幂等挂载）。"""

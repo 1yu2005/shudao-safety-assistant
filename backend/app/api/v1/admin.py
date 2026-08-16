@@ -493,3 +493,48 @@ async def llm_cost_stats(
         "by_model": by_model,
         "top_users": top_users,
     })
+
+
+@router.get("/ai/feedback-stats", summary="管理员：AI 问答反馈统计（赞/踩条数）")
+async def ai_feedback_stats(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_role("admin")),
+):
+    """AI 回答点赞/点踩统计：赞/踩条数、点赞率 + 最近被点踩的消息列表。
+
+    口径说明：chat_messages.feedback 为单值字段（1=赞/0=踩/null=未评），
+    消息归属单一用户、仅评价一次，故按「条数」统计，非投票式计数。
+    """
+    liked = (await db.execute(
+        select(func.count(ChatMessage.id)).where(ChatMessage.feedback == 1)
+    )).scalar() or 0
+    disliked = (await db.execute(
+        select(func.count(ChatMessage.id)).where(ChatMessage.feedback == 0)
+    )).scalar() or 0
+    total_feedback = liked + disliked
+    liked_rate = round(liked / total_feedback, 4) if total_feedback > 0 else 0.0
+
+    # 最近被点踩的消息（feedback=0，按 id 倒序取前 20 条，content 截断避免响应过长）
+    recent_rows = (await db.execute(
+        select(ChatMessage)
+        .where(ChatMessage.feedback == 0)
+        .order_by(ChatMessage.id.desc())
+        .limit(20)
+    )).scalars().all()
+
+    return success_response(data={
+        "total_feedback": total_feedback,
+        "liked": liked,
+        "disliked": disliked,
+        "liked_rate": liked_rate,
+        "recent_disliked": [
+            {
+                "id": m.id,
+                "session_id": m.session_id,
+                "content": (m.content or "")[:200],
+                "feedback": m.feedback,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            }
+            for m in recent_rows
+        ],
+    })

@@ -34,8 +34,10 @@ class ChatSession(Base):
     )
 
     # 反向关系：删会话时级联删除其下所有消息
+    # order_by 保证消息按主键（即发送顺序）正序返回，供 list_messages / regenerate 依赖顺序
     messages: Mapped[list["ChatMessage"]] = relationship(
-        back_populates="session", cascade="all, delete-orphan"
+        back_populates="session", cascade="all, delete-orphan",
+        order_by="ChatMessage.id",
     )
 
 

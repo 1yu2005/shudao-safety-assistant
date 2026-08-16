@@ -60,6 +60,11 @@ class ChatMessageIn(BaseModel):
         return v.strip()
 
 
+class RegenerateIn(BaseModel):
+    """重新生成请求 Schema：指定要重生成的 assistant 消息 ID。"""
+    message_id: int = Field(..., gt=0, description="要重新生成的 assistant 消息 ID")
+
+
 class FeedbackIn(BaseModel):
     """消息反馈请求 Schema（1=赞，0=踩）。"""
     feedback: int = Field(..., ge=0, le=1, description="1=赞，0=踩")
