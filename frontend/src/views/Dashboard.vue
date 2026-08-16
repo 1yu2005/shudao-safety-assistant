@@ -13,20 +13,25 @@
       <el-button type="primary" :loading="loading" @click="loadAll">刷新</el-button>
     </div>
 
-    <!-- 统计卡片 ×4：总数 / 待处理 / 处理中 / 已关闭 -->
+    <!-- 统计卡片 ×4：总数 / 待处理 / 处理中 / 已关闭（点击跳对应状态列表）
+         响应式：<768px 1 列 / 768-1200px 2 列 / ≥1200px 4 列 -->
     <el-row :gutter="16">
-      <el-col :span="6" v-for="card in cards" :key="card.label">
-        <div class="stat-card" :style="{ borderTopColor: card.color }">
+      <el-col :xs="24" :sm="12" :lg="6" v-for="card in cards" :key="card.label">
+        <div
+          class="stat-card card--clickable"
+          :style="{ borderTopColor: card.color }"
+          @click="goList(card.key)"
+        >
           <div class="stat-label">{{ card.label }}</div>
-          <div class="stat-value" :style="{ color: card.color }">{{ card.value }}</div>
-          <div class="stat-sub">占总比 {{ card.ratio }}%</div>
+          <div class="stat-value tabular-nums" :style="{ color: card.color }">{{ card.value }}</div>
+          <div class="stat-sub">{{ card.key === 'total' ? '全部隐患' : `占总比 ${card.ratio}%` }}</div>
         </div>
       </el-col>
     </el-row>
 
-    <!-- 图表区：趋势 + 等级 / 分类 + 部门 -->
+    <!-- 图表区：趋势 + 等级（响应式：<1200px 1 列 / ≥1200px 2 列） -->
     <el-row :gutter="16" class="chart-row">
-      <el-col :span="12">
+      <el-col :xs="24" :lg="12">
         <div class="chart-box">
           <div class="chart-title">
             <span>上报 / 闭环趋势</span>
@@ -36,27 +41,27 @@
               <el-radio-button value="month">月</el-radio-button>
             </el-radio-group>
           </div>
-          <div ref="trendRef" class="chart"></div>
+          <div ref="trendRef" class="chart" role="img" aria-label="上报与闭环趋势图"></div>
         </div>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :lg="12">
         <div class="chart-box">
           <div class="chart-title">隐患等级分布</div>
-          <div ref="levelRef" class="chart"></div>
+          <div ref="levelRef" class="chart" role="img" aria-label="隐患等级分布图"></div>
         </div>
       </el-col>
     </el-row>
     <el-row :gutter="16" class="chart-row">
-      <el-col :span="12">
+      <el-col :xs="24" :lg="12">
         <div class="chart-box">
           <div class="chart-title">隐患分类分布</div>
-          <div ref="categoryRef" class="chart"></div>
+          <div ref="categoryRef" class="chart" role="img" aria-label="隐患分类分布图"></div>
         </div>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :lg="12">
         <div class="chart-box">
           <div class="chart-title">部门隐患对比</div>
-          <div ref="deptRef" class="chart"></div>
+          <div ref="deptRef" class="chart" role="img" aria-label="部门隐患对比图"></div>
         </div>
       </el-col>
     </el-row>
@@ -69,12 +74,12 @@
         <el-table-column label="标题" prop="title" min-width="180" show-overflow-tooltip />
         <el-table-column label="等级" width="90">
           <template #default="{ row }">
-            <el-tag :type="levelType(row.level)" size="small">{{ levelLabel(row.level) }}</el-tag>
+            <el-tag size="small" :style="tagStyle(LEVEL_META[row.level]?.color)">{{ levelLabel(row.level) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
-            <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
+            <el-tag size="small" :style="tagStyle(STATUS_META[row.status]?.color)">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="上报人" prop="reporter_name" width="110" />
@@ -93,39 +98,36 @@ import * as echarts from 'echarts'
 import { getOverviewStats, getTrendStats, getDepartmentStats, getCategoryDistribution } from '@/api/stats'
 import { getHazardList } from '@/api/hazards'
 import type { HazardListItem } from '@/api/hazards'
+// UI 优化批次 4：等级/状态语义元数据与设计令牌（单一来源）
+import {
+  LEVEL_META,
+  STATUS_META,
+  levelLabel,
+  statusLabel,
+  tagStyle,
+  readToken,
+} from '@/utils/statusMeta'
 
 const router = useRouter()
 const loading = ref(false)
 
 // ---- 统计卡片 ----
+// 颜色在 renderCards 时按设计令牌赋值（与 tokens.css 保持单一来源）
 const cards = reactive([
-  { label: '隐患总数', value: 0, ratio: '—', color: '#409EFF', key: 'total' },
-  { label: '待处理', value: 0, ratio: '—', color: '#F56C6C', key: 'pending' },
-  { label: '处理中', value: 0, ratio: '—', color: '#E6A23C', key: 'processing' },
-  { label: '已关闭', value: 0, ratio: '—', color: '#909399', key: 'closed' },
+  { label: '隐患总数', value: 0, ratio: '—', color: '', key: 'total' },
+  { label: '待处理', value: 0, ratio: '—', color: '', key: 'pending' },
+  { label: '处理中', value: 0, ratio: '—', color: '', key: 'processing' },
+  { label: '已关闭', value: 0, ratio: '—', color: '', key: 'closed' },
 ])
 
-// 等级 / 状态中文标签与 Element 类型映射
-const LEVEL_META: Record<string, { label: string; type: string; color: string }> = {
-  critical: { label: '重大', type: 'danger', color: '#F56C6C' },
-  major: { label: '较大', type: 'warning', color: '#E6A23C' },
-  minor: { label: '一般', type: 'success', color: '#67C23A' },
-  slight: { label: '轻微', type: 'info', color: '#79BBFF' },
-}
-const STATUS_META: Record<string, { label: string; type: string }> = {
-  pending: { label: '待处理', type: 'danger' },
-  processing: { label: '处理中', type: 'primary' },
-  reviewing: { label: '待验收', type: 'warning' },
-  closed: { label: '已闭环', type: 'info' },
-  rejected: { label: '已驳回', type: 'danger' },
-}
-
-function levelLabel(v: string) { return LEVEL_META[v]?.label ?? v }
-function levelType(v: string) { return LEVEL_META[v]?.type ?? 'info' }
-function statusLabel(v: string) { return STATUS_META[v]?.label ?? v }
-function statusType(v: string) { return STATUS_META[v]?.type ?? 'info' }
+// 等级/状态语义元数据统一来自 utils/statusMeta.ts（避免多份映射漂移）
 function formatDate(v: string) {
   return v ? v.replace('T', ' ').slice(0, 16) : ''
+}
+
+// 统计卡片点击 → 跳隐患列表并带状态筛选（总数卡片不带筛选）
+function goList(key: string) {
+  router.push({ path: '/hazards', query: key === 'total' ? {} : { status: key } })
 }
 
 // ---- 图表实例与容器 ----
@@ -190,6 +192,11 @@ async function loadTrend() {
 // ---- 渲染 ----
 function renderCards(ov: { total: number; by_status: Record<string, number> }) {
   const total = ov.total || 0
+  // 卡片色按设计令牌赋值（tokens.css 单一来源）
+  cards[0].color = readToken('--color-primary')
+  cards[1].color = readToken('--st-pending')
+  cards[2].color = readToken('--st-processing')
+  cards[3].color = readToken('--st-closed')
   const set = (card: typeof cards[number], v: number, base: number) => {
     card.value = v
     card.ratio = base > 0 ? ((v / base) * 100).toFixed(1) : '0'
@@ -205,23 +212,26 @@ function renderCards(ov: { total: number; by_status: Record<string, number> }) {
 function renderTrend(data: { period: string; reported: number; closed: number }[]) {
   const periods = data.map((d) => d.period)
   charts.trend?.setOption({
+    // 时间维度切换平滑过渡（周/日/月）
+    animationDurationUpdate: 400,
+    animationEasingUpdate: 'cubicOut',
     tooltip: { trigger: 'axis' },
     legend: { data: ['上报', '闭环'], top: 0 },
     grid: { left: 40, right: 16, top: 32, bottom: 24 },
     xAxis: { type: 'category', boundaryGap: false, data: periods },
     yAxis: { type: 'value', minInterval: 1 },
     series: [
-      { name: '上报', type: 'line', smooth: true, data: data.map((d) => d.reported), itemStyle: { color: '#409EFF' } },
-      { name: '闭环', type: 'line', smooth: true, data: data.map((d) => d.closed), itemStyle: { color: '#67C23A' } },
+      { name: '上报', type: 'line', smooth: true, data: data.map((d) => d.reported), itemStyle: { color: readToken('--color-primary') } },
+      { name: '闭环', type: 'line', smooth: true, data: data.map((d) => d.closed), itemStyle: { color: readToken('--st-closed') } },
     ],
   })
 }
 
 function renderLevel(byLevel: Record<string, number>) {
   const data = Object.entries(byLevel || {}).map(([k, v]) => ({
-    name: LEVEL_META[k]?.label ?? k,
+    name: levelLabel(k),
     value: v,
-    itemStyle: { color: LEVEL_META[k]?.color ?? '#909399' },
+    itemStyle: { color: readToken(LEVEL_META[k]?.color || '--color-text-secondary') },
   }))
   charts.level?.setOption({
     tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
@@ -232,7 +242,7 @@ function renderLevel(byLevel: Record<string, number>) {
         radius: ['40%', '70%'],
         center: ['50%', '45%'],
         data,
-        label: { show: true },
+        label: { show: true, formatter: '{b} {c} ({d}%)' },
       },
     ],
   })
@@ -244,7 +254,7 @@ function renderCategory(data: { name: string; count: number }[]) {
     grid: { left: 40, right: 16, top: 24, bottom: 28 },
     xAxis: { type: 'category', data: data.map((d) => d.name), axisLabel: { interval: 0 } },
     yAxis: { type: 'value', minInterval: 1 },
-    series: [{ type: 'bar', data: data.map((d) => d.count), itemStyle: { color: '#4A90D9' }, barMaxWidth: 40 }],
+    series: [{ type: 'bar', data: data.map((d) => d.count), itemStyle: { color: readToken('--color-primary-hover') }, barMaxWidth: 40 }],
   })
 }
 
@@ -255,7 +265,7 @@ function renderDept(data: { name: string; count: number }[]) {
     grid: { left: 90, right: 24, top: 16, bottom: 24 },
     xAxis: { type: 'value', minInterval: 1 },
     yAxis: { type: 'category', data: names },
-    series: [{ type: 'bar', data: data.map((d) => d.count), itemStyle: { color: '#E6A23C' }, barMaxWidth: 22 }],
+    series: [{ type: 'bar', data: data.map((d) => d.count), itemStyle: { color: readToken('--color-warning') }, barMaxWidth: 22 }],
   })
 }
 

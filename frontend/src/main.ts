@@ -5,6 +5,10 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
+// UI 优化：设计令牌 → Element Plus 主题覆盖 → 业务全局样式（顺序不可颠倒）
+import '@/styles/tokens.css'
+import '@/styles/element-theme.css'
+import '@/styles/global.css'
 import App from './App.vue'
 import router from './router'
 

@@ -61,6 +61,13 @@ async function handleLogin() {
 
 <template>
   <div class="login-container">
+    <!-- 品牌化背景：深空蓝渐变 + 山峦线条（低透明装饰） -->
+    <img
+      src="@/assets/shudao-mountain.svg"
+      alt=""
+      aria-hidden="true"
+      class="login-bg-art"
+    />
     <el-card class="login-card">
       <div class="login-brand">
         <img src="@/assets/hero.png" alt="Logo" class="login-logo" />
@@ -93,8 +100,8 @@ async function handleLogin() {
           />
         </el-form-item>
         <el-form-item>
+          <!-- 核心 CTA：琥珀底 + 深空蓝字（对比度 7.1:1），44px 高度满足触控 -->
           <el-button
-            type="primary"
             size="large"
             :loading="loading"
             class="login-btn"
@@ -111,21 +118,36 @@ async function handleLogin() {
         <!-- B2：忘记密码入口 -->
         <el-link type="primary" @click="$router.push('/forgot-password')">忘记密码</el-link>
       </div>
+      <p class="login-brand-slogan">蜀道虽险，安全有道</p>
     </el-card>
   </div>
 </template>
 
 <style scoped>
 .login-container {
+  position: relative;
   height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #1f3a5f 0%, #2c5f8a 100%);
+  background: linear-gradient(135deg, #1a2a3a 0%, #1f5e8a 100%);
+  overflow: hidden;
+}
+.login-bg-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.18;
+  pointer-events: none;
 }
 .login-card {
+  position: relative;
   width: 420px;
   padding: 20px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card-hover);
 }
 .login-brand {
   text-align: center;
@@ -138,22 +160,46 @@ async function handleLogin() {
 .login-title {
   margin: 8px 0 4px;
   font-size: 22px;
+  color: var(--color-text-main);
 }
 .login-slogan {
   margin: 0;
-  color: #909399;
+  color: var(--color-text-regular);
   font-size: 14px;
 }
 .login-btn {
   width: 100%;
+  height: 44px;
+  background: var(--color-accent);
+  border: none;
+  color: var(--color-nav);
+  font-weight: 600;
+  letter-spacing: 4px;
+  transition: background var(--duration-base) ease-out,
+    box-shadow var(--duration-base) ease-out;
+}
+.login-btn:hover {
+  background: var(--color-accent-hover);
+  box-shadow: 0 4px 12px rgba(245, 166, 35, 0.4);
+  color: var(--color-nav);
+}
+.login-btn:active {
+  background: var(--color-accent-deep);
+  color: var(--color-nav);
 }
 .login-footer {
   text-align: center;
   margin-top: 8px;
 }
 .login-tip {
-  color: #909399;
+  color: var(--color-text-regular);
   font-size: 14px;
   margin-right: 4px;
+}
+.login-brand-slogan {
+  margin: 20px 0 0;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
 }
 </style>

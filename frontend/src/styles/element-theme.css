@@ -1,0 +1,21 @@
+/* element-theme.css — Element Plus 主题变量覆盖
+ * 须在 element-plus/dist/index.css 之后引入（见 main.ts），全局生效。
+ * 主色由默认蓝 #409EFF 切换为品牌青碧蓝，统一全站按钮/链接/选中态。
+ */
+:root {
+  --el-color-primary: #1f5e8a;
+  --el-color-primary-light-3: #2c7ba8;
+  --el-color-primary-light-5: #7fa9c4;
+  --el-color-primary-light-7: #b3ccdd;
+  --el-color-primary-light-8: #cddeea;
+  --el-color-primary-light-9: #e8f0f6;
+  --el-color-primary-dark-2: #1a4d72;
+
+  --el-border-radius-base: 6px;
+  --el-font-size-base: 14px;
+  --el-text-color-primary: #1f2d3d;
+  --el-text-color-regular: #5a6b7b;
+  --el-border-color: #e4e9f0;
+  --el-border-color-light: #e4e9f0;
+  --el-border-color-lighter: #edf1f6;
+}

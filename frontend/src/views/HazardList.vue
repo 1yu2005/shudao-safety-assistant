@@ -47,12 +47,12 @@
       <el-table-column label="标题" prop="title" min-width="180" show-overflow-tooltip />
       <el-table-column label="等级" width="100">
         <template #default="{ row }">
-          <el-tag :type="levelType(row.level)" size="small">{{ formatLevel(row.level) }}</el-tag>
+          <el-tag size="small" :style="tagStyle(LEVEL_META[row.level]?.color)">{{ levelLabel(row.level) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
-          <el-tag :type="statusType(row.status)" size="small">{{ formatStatus(row.status) }}</el-tag>
+          <el-tag size="small" :style="tagStyle(STATUS_META[row.status]?.color)">{{ statusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="上报人" prop="reporter_name" width="120" />
@@ -87,6 +87,8 @@ import { reactive, ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { getHazardList, type HazardListItem } from '@/api/hazards'
 import HazardReportForm from '@/components/HazardReportForm.vue'
+// UI 优化批次 4：等级/状态语义元数据统一来源
+import { LEVEL_META, STATUS_META, levelLabel, statusLabel, tagStyle } from '@/utils/statusMeta'
 
 const router = useRouter()
 const route = useRoute()
@@ -148,49 +150,7 @@ function handleSearch() {
 }
 
 // ---- 展示映射 ----
-// 等级 Tag 着色：重大=红 / 较大=橙 / 一般=灰 / 轻微=蓝
-function levelType(level: string) {
-  const map: Record<string, string> = {
-    critical: 'danger',
-    major: 'warning',
-    minor: 'info',
-    slight: 'primary',
-  }
-  return map[level] || 'info'
-}
-
-function formatLevel(level: string) {
-  const map: Record<string, string> = {
-    critical: '重大',
-    major: '较大',
-    minor: '一般',
-    slight: '轻微',
-  }
-  return map[level] || level
-}
-
-// 状态 Tag 着色：待处理=黄 / 处理中=蓝 / 待验收=灰 / 已闭环=绿 / 已驳回=红
-function statusType(status: string) {
-  const map: Record<string, string> = {
-    pending: 'warning',
-    processing: 'primary',
-    reviewing: 'info',
-    closed: 'success',
-    rejected: 'danger',
-  }
-  return map[status] || 'info'
-}
-
-function formatStatus(status: string) {
-  const map: Record<string, string> = {
-    pending: '待处理',
-    processing: '处理中',
-    reviewing: '待验收',
-    closed: '已闭环',
-    rejected: '已驳回',
-  }
-  return map[status] || status
-}
+// 等级/状态中文与语义色统一来自 utils/statusMeta.ts（此处删除本地重复定义）
 
 // 时间格式化：2026-08-10 09:30（避免引入 dayjs 依赖，使用原生 Date）
 function formatDate(time: string) {
@@ -211,21 +171,26 @@ function onReportClosed() {
   fetchList()
 }
 
-// 页面挂载后加载数据；若从隐患识别页「一键转上报」进入，则读取预填建议并打开上报弹窗
+// 页面挂载后加载数据；支持从看板/快捷入口带入状态筛选与上报弹窗
 onMounted(() => {
+  // 从看板统计卡片跳入时携带状态筛选（如 /hazards?status=pending）
+  if (route.query.status && typeof route.query.status === 'string') {
+    filters.status = route.query.status
+  }
   fetchList()
   if (route.query.report === '1') {
+    // 隐患识别页「一键转上报」会写入预填建议，读取后一并带入弹窗
     const raw = sessionStorage.getItem('recognition_suggestion')
     if (raw) {
       try {
         prefillSuggestion.value = JSON.parse(raw)
-        reportDialogVisible.value = true
       } catch (e) {
         console.warn('解析识别预填建议失败', e)
       } finally {
         sessionStorage.removeItem('recognition_suggestion')
       }
     }
+    reportDialogVisible.value = true
   }
 })
 </script>

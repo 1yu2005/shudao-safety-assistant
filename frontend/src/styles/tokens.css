@@ -1,0 +1,67 @@
+/* tokens.css — 全局设计令牌（Design Tokens）
+ * 唯一数据来源：所有业务组件引用此处变量，禁止散落魔数。
+ * 色值均按 WCAG 2.1 AA 校验，不符合项在注释中标注用途限制。
+ */
+:root {
+  /* ---- 色彩体系 ---- */
+  --color-nav: #1a2a3a;            /* 深空蓝：侧边导航底、页脚（白字 12.6:1） */
+  --color-primary: #1f5e8a;        /* 青碧蓝：全局主色（白字 6.5:1） */
+  --color-primary-hover: #2c7ba8;  /* 主色 hover（白字 4.9:1） */
+  --color-accent: #f5a623;         /* 琥珀橙：核心 CTA（需配深色文字，黑字 7.1:1） */
+  --color-accent-hover: #e8930c;   /* 琥珀橙 hover */
+  --color-accent-deep: #d9820b;    /* 琥珀橙加深：仅大字号/图形场景 */
+  --color-success: #2ecc71;        /* 青碧：已闭环/安全（配深色字 4.6:1） */
+  --color-danger: #e74c3c;         /* 猩红：严重隐患/危险（大字号/图形 3.9:1） */
+  --color-warning: #e6a23c;        /* 琥珀：待处理/待验收/较大 */
+  --color-info: #909399;           /* 灰：已驳回/辅助 */
+
+  --color-bg: #f5f7fa;             /* 全局页面背景 */
+  --color-card: #ffffff;           /* 卡片/表格/弹层背景 */
+  --color-text-main: #1f2d3d;      /* 主文字（对比度 14.3:1） */
+  --color-text-regular: #5a6b7b;   /* 次级文字（6.8:1） */
+  --color-text-secondary: #909399; /* 辅助说明（≥12px 仅作非关键信息） */
+  --color-border: #e4e9f0;         /* 卡片/表格描边 */
+  --color-border-dark: #d3dbe4;    /* 深一级描边（hover/分割） */
+
+  /* ---- 隐患等级语义色 ---- */
+  --lv-critical: #e74c3c; /* 重大 */
+  --lv-major: #e6a23c;    /* 较大 */
+  --lv-minor: #2ecc71;    /* 一般 */
+  --lv-slight: #79bbff;   /* 轻微 */
+
+  /* ---- 隐患状态语义色 ---- */
+  --st-pending: #e74c3c;     /* 待处理 */
+  --st-processing: #1f5e8a;  /* 处理中 */
+  --st-reviewing: #e6a23c;   /* 待验收 */
+  --st-closed: #2ecc71;      /* 已闭环 */
+  --st-rejected: #909399;    /* 已驳回 */
+
+  /* ---- 圆角 ---- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+
+  /* ---- 阴影 ---- */
+  --shadow-card: 0 1px 3px rgba(26, 42, 58, 0.06), 0 4px 12px rgba(26, 42, 58, 0.05);
+  --shadow-card-hover: 0 6px 20px rgba(26, 42, 58, 0.12);
+  --shadow-btn: 0 4px 12px rgba(31, 94, 138, 0.28);
+
+  /* ---- 间距阶梯 ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* ---- 字号阶梯（标题层级） ---- */
+  --font-title: 24px;
+  --font-card-title: 18px;
+  --font-value: 14px;
+  --font-caption: 12px;
+
+  /* ---- 动效时长 ---- */
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 400ms;
+}

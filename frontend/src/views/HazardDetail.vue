@@ -21,11 +21,11 @@
           <div class="card-header">
             <h3 class="hazard-title">{{ detail.hazard.title }}</h3>
             <div class="header-tags">
-              <el-tag :type="levelType(detail.hazard.level)" size="small">
-                {{ formatLevel(detail.hazard.level) }}
+              <el-tag size="small" :style="tagStyle(LEVEL_META[detail.hazard.level]?.color)">
+                {{ levelLabel(detail.hazard.level) }}
               </el-tag>
-              <el-tag :type="statusType(detail.hazard.status)" size="small">
-                {{ formatStatus(detail.hazard.status) }}
+              <el-tag size="small" :style="tagStyle(STATUS_META[detail.hazard.status]?.color)">
+                {{ statusLabel(detail.hazard.status) }}
               </el-tag>
             </div>
           </div>
@@ -226,6 +226,8 @@ import { Plus } from '@element-plus/icons-vue'
 import type { UploadRequestOptions, UploadUserFile } from 'element-plus'
 import { useAuthStore } from '@/store/auth'
 import request from '@/api/request'
+// UI 优化批次 4：等级/状态语义元数据统一来源
+import { LEVEL_META, STATUS_META, levelLabel, statusLabel, tagStyle } from '@/utils/statusMeta'
 import {
   getHazardDetail,
   assignHazard,
@@ -315,23 +317,7 @@ watch(
   () => fetchDetail(),
 )
 
-// ---- 展示映射（与列表页保持一致）----
-function levelType(level: string) {
-  const map: Record<string, string> = { critical: 'danger', major: 'warning', minor: 'info', slight: 'primary' }
-  return map[level] || 'info'
-}
-function formatLevel(level: string) {
-  const map: Record<string, string> = { critical: '重大', major: '较大', minor: '一般', slight: '轻微' }
-  return map[level] || level
-}
-function statusType(status: string) {
-  const map: Record<string, string> = { pending: 'warning', processing: 'primary', reviewing: 'info', closed: 'success', rejected: 'danger' }
-  return map[status] || 'info'
-}
-function formatStatus(status: string) {
-  const map: Record<string, string> = { pending: '待处理', processing: '处理中', reviewing: '待验收', closed: '已闭环', rejected: '已驳回' }
-  return map[status] || status
-}
+// ---- 展示映射（等级/状态统一来自 utils/statusMeta.ts）----
 function formatCategory(category: string) {
   const map: Record<string, string> = { human: '人的不安全行为', object: '物的不安全状态', environment: '环境因素', management: '管理缺陷' }
   return map[category] || category

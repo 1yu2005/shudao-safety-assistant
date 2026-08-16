@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" fill="none" preserveAspectRatio="xMidYMid slice">
+  <!-- 蜀道山峦线条：多层山脉轮廓，极简线性风格，用于登录页/空状态背景装饰 -->
+  <g stroke="#ffffff" stroke-width="1.2" opacity="0.5">
+    <!-- 远山 -->
+    <path d="M0 420 L160 260 L300 380 L430 220 L600 400 L760 240 L920 380 L1080 260 L1200 400 L1200 600 L0 600 Z" />
+    <!-- 中景 -->
+    <path d="M0 480 L200 340 L380 460 L560 330 L740 460 L940 350 L1200 480 L1200 600 L0 600 Z" opacity="0.7" />
+    <!-- 近景 -->
+    <path d="M0 540 L240 430 L480 530 L720 420 L960 530 L1200 440 L1200 600 L0 600 Z" opacity="0.9" />
+  </g>
+  <!-- 太阳/圆点：点缀山间 -->
+  <circle cx="940" cy="180" r="28" fill="#F5A623" opacity="0.55" />
+</svg>
