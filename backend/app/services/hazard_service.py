@@ -13,13 +13,16 @@ from typing import Optional
 from sqlalchemy import select, func, desc, asc, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.exc import StaleDataError
 from fastapi import Depends
 from dateutil.relativedelta import relativedelta
 
 from app.core.database import get_db
+from app.core.permissions import HAZARD_MANAGE_ROLES, ensure_roles
 from app.core.response import BizException
 from app.models.hazard import Hazard, HazardAssignment, HazardRectification, HazardReview
 from app.models.user import User
+from app.services.notification_service import notify_user
 from app.schemas.hazard import (
     HazardCreate, HazardAssignRequest, RectificationSubmitRequest,
     ReviewSubmitRequest, HazardListQuery, HazardResponse, HazardListItem,
@@ -34,6 +37,19 @@ class HazardService:
 
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    # G8：乐观锁提交。version 冲突时 SQLAlchemy 抛 StaleDataError，
+    # 回滚并转 409 提示用户刷新重试，避免并发覆盖。
+    async def _commit_with_lock(self) -> None:
+        try:
+            await self.db.commit()
+        except StaleDataError:
+            await self.db.rollback()
+            raise BizException(
+                code=1001,
+                message="数据已被他人修改，请刷新后重试",
+                http_status=409,
+            )
 
     # ---- CRUD 核心方法 ----
 
@@ -224,6 +240,7 @@ class HazardService:
             "current_assignee_id": current_assignee_id,
             "current_assignee_name": current_assignee_name,
             "deadline": current_deadline,
+            "version": hazard.version,
         })
 
         # 5. 构建 latest_rectification 和 latest_review
@@ -282,9 +299,12 @@ class HazardService:
         if not hazard:
             raise BizException(code=4002, message="隐患不存在", http_status=404)
 
-        # 2. 权限校验
-        if operator_role not in ("admin", "safety_officer"):
-            raise BizException(code=1003, message="只有管理员或安全员可以派单", http_status=403)
+        # 2. 权限校验（G2：收敛到统一权限助手）
+        ensure_roles(
+            operator_role,
+            HAZARD_MANAGE_ROLES,
+            message="只有管理员或安全员可以派单",
+        )
         if hazard.status != "pending":
             raise BizException(code=4001, message="只有待处理状态的隐患可以派单")
 
@@ -312,10 +332,21 @@ class HazardService:
         )
         self.db.add(assignment)
 
-        # 5. 更新隐患状态
+        # 6. 更新隐患状态
         hazard.status = "processing"
 
-        await self.db.commit()
+        # E1：通知责任人「收到整改任务」
+        await notify_user(
+            self.db,
+            user_id=data.assignee_id,
+            type="hazard_assign",
+            title="新的隐患整改任务",
+            content=f"您被指派整改隐患「{hazard.title}」，请于 {data.deadline.strftime('%Y-%m-%d %H:%M')} 前完成整改。",
+            related_type="hazard",
+            related_id=hazard_id,
+        )
+
+        await self._commit_with_lock()
 
         # 6. 返回派单结果
         return HazardAssignResponse(
@@ -370,7 +401,18 @@ class HazardService:
         # 5. 更新隐患状态
         hazard.status = "reviewing"
 
-        await self.db.commit()
+        # E1：通知上报人「整改已提交，待验收」
+        await notify_user(
+            self.db,
+            user_id=hazard.reporter_id,
+            type="hazard_rectify",
+            title="整改反馈已提交",
+            content=f"隐患「{hazard.title}」已提交整改反馈，等待验收。",
+            related_type="hazard",
+            related_id=hazard_id,
+        )
+
+        await self._commit_with_lock()
         await self.db.refresh(rectification)  # 回填 id / submitted_at
 
         return rectification
@@ -383,16 +425,21 @@ class HazardService:
         operator_role: str
     ) -> ReviewResponse:
         """验收：审核人通过/驳回整改，状态从 reviewing 变为 closed/rejected。"""
-        # 1. 查询隐患
-        stmt = select(Hazard).where(Hazard.id == hazard_id)
+        # 1. 查询隐患（含派单关系，通知责任人需取最新 assignee）
+        stmt = select(Hazard).where(Hazard.id == hazard_id).options(
+            selectinload(Hazard.assignments),
+        )
         result = await self.db.execute(stmt)
         hazard = result.scalar_one_or_none()
         if not hazard:
             raise BizException(code=4002, message="隐患不存在", http_status=404)
 
-        # 2. 权限校验
-        if operator_role not in ("admin", "safety_officer"):
-            raise BizException(code=1003, message="只有管理员或安全员可以验收", http_status=403)
+        # 2. 权限校验（G2：收敛到统一权限助手）
+        ensure_roles(
+            operator_role,
+            HAZARD_MANAGE_ROLES,
+            message="只有管理员或安全员可以验收",
+        )
         if hazard.status != "reviewing":
             raise BizException(code=4001, message="只有待验收状态的隐患可以验收")
 
@@ -422,7 +469,35 @@ class HazardService:
         else:  # rejected
             hazard.status = "rejected"
 
-        await self.db.commit()
+        # E1：验收结果通知——驳回通知责任人（需重新整改），
+        # 通过则同时通知上报人（隐患已闭环）。
+        latest_assignment = max(
+            hazard.assignments,
+            key=lambda assignment: (assignment.assigned_at, assignment.id),
+            default=None,
+        )
+        if data.result == "rejected" and latest_assignment is not None:
+            await notify_user(
+                self.db,
+                user_id=latest_assignment.assignee_id,
+                type="hazard_review",
+                title="整改被驳回",
+                content=f"隐患「{hazard.title}」整改被驳回：{data.comment or '未填写原因'}，请重新整改。",
+                related_type="hazard",
+                related_id=hazard_id,
+            )
+        if data.result == "approved":
+            await notify_user(
+                self.db,
+                user_id=hazard.reporter_id,
+                type="hazard_review",
+                title="隐患已闭环",
+                content=f"隐患「{hazard.title}」已验收通过，整改闭环完成。",
+                related_type="hazard",
+                related_id=hazard_id,
+            )
+
+        await self._commit_with_lock()
         await self.db.refresh(review)  # 回填 id / reviewed_at
 
         # 7. 返回验收结果

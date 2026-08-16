@@ -78,13 +78,18 @@ class PPTTemplateService:
         return None
     
     def validate_template(self, template_id: str) -> bool:
-        """验证模板是否合法（是否已在映射中配置）。
+        """验证模板是否可用：内置映射已配置，或 .pptx 母版文件已存在（管理员上传）。
 
-        注意：仅检查配置存在性，不检查 .pptx 文件——模板文件缺失时由
-        `ppt_generator.generate_ppt()` 回退默认母版文件，但配色/布局仍按选中模板生效。
+        - 内置模板（business_blue 等）在映射中配置，即使共用母版文件也能通过。
+        - 上传模板仅有 .pptx 文件、无映射，渲染时布局/配色自动回退默认，但母版文件本身可用。
         """
+        if not template_id:
+            return False
         mapping = self._load_mapping()
-        return template_id in mapping
+        if template_id in mapping:
+            return True
+        template_path = self.template_dir / f"{template_id}.pptx"
+        return template_path.exists()
     
     def get_default_template(self) -> str:
         """获取默认模板ID"""

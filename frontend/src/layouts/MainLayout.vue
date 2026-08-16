@@ -4,14 +4,22 @@
   退出：调用 authStore.logout() 注销 Token 并跳回登录页。
 -->
 <script setup lang="ts">
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/store/auth'
+import { ArrowDown } from '@element-plus/icons-vue'
+import NotificationBell from '@/components/NotificationBell.vue'
 
 const route = useRoute()
+const router = useRouter()
 const authStore = useAuthStore()
 
 function handleLogout() {
   authStore.logout()
+}
+
+// E2：跳转个人中心
+function goProfile() {
+  router.push('/profile')
 }
 </script>
 
@@ -25,21 +33,33 @@ function handleLogout() {
         <el-menu-item index="/recognition">隐患识别</el-menu-item>
         <el-menu-item index="/ai">AI 助手</el-menu-item>
         <el-menu-item index="/ppt">PPT 工坊</el-menu-item>
-        <!-- 用户管理（C1）：仅 admin 角色可见 -->
-        <el-menu-item v-if="authStore.userInfo?.role === 'admin'" index="/admin/users">
-          用户管理
-        </el-menu-item>
+        <!-- 管理员菜单（仅 admin 角色可见）：控制台 / 用户管理 / 知识库 / PPT 模板 -->
+        <template v-if="authStore.userInfo?.role === 'admin'">
+          <el-menu-item index="/admin/console">控制台</el-menu-item>
+          <el-menu-item index="/admin/users">用户管理</el-menu-item>
+          <el-menu-item index="/admin/kb">知识库管理</el-menu-item>
+          <el-menu-item index="/admin/ppt-templates">PPT 模板管理</el-menu-item>
+        </template>
       </el-menu>
     </el-aside>
     <el-container>
-      <!-- 顶栏：左侧项目标题，右侧当前用户名 + 退出按钮 -->
+      <!-- 顶栏：左侧项目标题，右侧通知铃铛 + 用户名下拉（个人中心/退出） -->
       <el-header class="main-header">
         <span class="title">蜀道安全助手</span>
         <div class="user-area">
-          <span class="username">
-            {{ authStore.userInfo?.real_name || authStore.userInfo?.username }}
-          </span>
-          <el-button link type="primary" @click="handleLogout">退出</el-button>
+          <NotificationBell />
+          <el-dropdown @command="(cmd: string) => cmd === 'profile' ? goProfile() : handleLogout()">
+            <span class="username">
+              {{ authStore.userInfo?.real_name || authStore.userInfo?.username }}
+              <el-icon><ArrowDown /></el-icon>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
+                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </div>
       </el-header>
       <!-- 内容区：渲染当前路由对应的子页面 -->

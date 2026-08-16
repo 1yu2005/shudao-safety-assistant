@@ -1,5 +1,5 @@
 """
-管理员 API — 用户管理 / 角色赋予 / 注册审批 / 审计日志查询。
+管理员 API — 用户管理 / 角色赋予 / 注册审批 / 审计日志查询 / 控制台看板。
 
 前缀 /api/v1/admin（main.py 中 include_router(admin.router, prefix="/api/v1/admin")）。
 全部端点 require_role("admin") 保护，非 admin 一律 403。
@@ -9,8 +9,9 @@
 - C2 管理员赋予角色：PUT /users/{id}/role
 - D9 注册审批：POST /users/{id}/approve|reject
 - D4 审计日志：GET /audit-logs（敏感操作写入点见各端点）
+- E3 管理员控制台：GET /dashboard/stats（用户/隐患/会话/PPT 汇总）
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select, func, or_
@@ -21,6 +22,9 @@ from app.core.database import get_db
 from app.core.deps import require_role
 from app.core.response import BizException, success_response
 from app.models.audit_log import AuditLog
+from app.models.chat import ChatMessage, ChatSession
+from app.models.hazard import Hazard
+from app.models.ppt import PptProject
 from app.models.user import User
 from app.schemas.auth import (
     AdminUserUpdateRequest,
@@ -28,6 +32,7 @@ from app.schemas.auth import (
     RejectUserRequest,
 )
 from app.services.audit_service import record_audit
+from app.services.notification_service import notify_user
 
 router = APIRouter()
 
@@ -225,6 +230,16 @@ async def admin_approve_user(
         target_type="user", target_id=user.id, details={"username": user.username},
         ip_address=ip, user_agent=ua,
     )
+    # E1：审批通过通知申请人
+    await notify_user(
+        db,
+        user_id=user.id,
+        type="register_approve",
+        title="账号审批通过",
+        content="您的账号已通过管理员审批，现在可以正常登录使用系统。",
+        related_type="user",
+        related_id=user.id,
+    )
     await db.commit()
     return success_response(message="审批通过")
 
@@ -251,6 +266,16 @@ async def admin_reject_user(
         target_type="user", target_id=user.id,
         details={"username": user.username, "reason": req.reason},
         ip_address=ip, user_agent=ua,
+    )
+    # E1：审批拒绝通知申请人（附拒绝原因）
+    await notify_user(
+        db,
+        user_id=user.id,
+        type="register_approve",
+        title="账号审批被拒绝",
+        content=f"您的账号注册申请被拒绝，原因：{req.reason or '未填写'}",
+        related_type="user",
+        related_id=user.id,
     )
     await db.commit()
     return success_response(message="已拒绝该用户")
@@ -310,4 +335,71 @@ async def list_audit_logs(
         "total": total,
         "page": page,
         "page_size": page_size,
+    })
+
+
+@router.get("/dashboard/stats", summary="管理员：控制台汇总看板（E3）")
+async def dashboard_stats(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_role("admin")),
+):
+    """管理员控制台聚合数据：用户/隐患/会话/PPT 汇总 + 近 7 日隐患趋势。"""
+    # ---- 用户 ----
+    total_users = (await db.execute(select(func.count(User.id)))).scalar() or 0
+    by_role = {role: 0 for role in ("admin", "safety_officer", "employee")}
+    role_rows = (await db.execute(
+        select(User.role, func.count(User.id)).group_by(User.role)
+    )).all()
+    by_role.update({row[0]: row[1] for row in role_rows})
+    pending_approval = (await db.execute(
+        select(func.count(User.id)).where(User.approval_status == "pending")
+    )).scalar() or 0
+
+    # ---- 隐患 ----
+    total_hazards = (await db.execute(select(func.count(Hazard.id)))).scalar() or 0
+    closed_hazards = (await db.execute(
+        select(func.count(Hazard.id)).where(Hazard.status == "closed")
+    )).scalar() or 0
+    rectification_rate = round(closed_hazards / total_hazards, 2) if total_hazards > 0 else 0.0
+    by_status = {s: 0 for s in ("pending", "processing", "reviewing", "closed", "rejected")}
+    status_rows = (await db.execute(
+        select(Hazard.status, func.count(Hazard.id)).group_by(Hazard.status)
+    )).all()
+    by_status.update({row[0]: row[1] for row in status_rows})
+
+    # 近 7 日隐患上报趋势（YYYY-MM-DD → 数量，缺失日期记 0）
+    trend_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=6)
+    trend_rows = (await db.execute(
+        select(func.date_format(Hazard.created_at, "%Y-%m-%d"), func.count(Hazard.id))
+        .where(Hazard.created_at >= trend_start)
+        .group_by(func.date_format(Hazard.created_at, "%Y-%m-%d"))
+    )).all()
+    trend_map = {str(row[0]): row[1] for row in trend_rows}
+    hazard_trend = [
+        {"date": (trend_start + timedelta(days=i)).strftime("%Y-%m-%d"),
+         "count": trend_map.get((trend_start + timedelta(days=i)).strftime("%Y-%m-%d"), 0)}
+        for i in range(7)
+    ]
+
+    # ---- AI 会话 ----
+    total_sessions = (await db.execute(select(func.count(ChatSession.id)))).scalar() or 0
+    total_messages = (await db.execute(select(func.count(ChatMessage.id)))).scalar() or 0
+
+    # ---- PPT ----
+    total_ppt = (await db.execute(select(func.count(PptProject.id)))).scalar() or 0
+    completed_ppt = (await db.execute(
+        select(func.count(PptProject.id)).where(PptProject.status == "completed")
+    )).scalar() or 0
+
+    return success_response(data={
+        "users": {"total": total_users, "by_role": by_role, "pending_approval": pending_approval},
+        "hazards": {
+            "total": total_hazards,
+            "closed": closed_hazards,
+            "rectification_rate": rectification_rate,
+            "by_status": by_status,
+            "trend_7d": hazard_trend,
+        },
+        "chat": {"sessions": total_sessions, "messages": total_messages},
+        "ppt": {"total": total_ppt, "completed": completed_ppt},
     })

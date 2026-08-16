@@ -59,6 +59,31 @@ class LoginRequest(BaseModel):
     )
 
 
+# ---------- 忘记/重置密码（B2） ----------
+
+class ForgotPasswordRequest(BaseModel):
+    """忘记密码请求：通过用户名或邮箱定位账号。"""
+    identifier: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        description="用户名或注册邮箱（任一即可）",
+    )
+
+
+class ResetPasswordRequest(BaseModel):
+    """重置密码请求：携带邮件链接中的一次性 token 与新密码。"""
+    token: str = Field(..., min_length=16, max_length=128, description="重置令牌（邮件/链接中获取）")
+    new_password: str = Field(..., min_length=6, max_length=128, description="新密码")
+    confirm_password: str = Field(..., min_length=6, max_length=128, description="确认新密码")
+
+    @model_validator(mode="after")
+    def _validate_passwords(self) -> "ResetPasswordRequest":
+        if self.new_password != self.confirm_password:
+            raise ValueError("两次输入的新密码不一致")
+        return self
+
+
 # ---------- 个人账号安全（B3/B4） ----------
 
 class ChangePasswordRequest(BaseModel):

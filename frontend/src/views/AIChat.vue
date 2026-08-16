@@ -17,6 +17,7 @@ import { ElMessage } from 'element-plus'
 import { marked } from 'marked'
 import type { SessionItem, MessageItem } from '@/api/ai'
 import { getSessions, createSession, getMessages, sendFeedback } from '@/api/ai'
+import { sanitizeHtml } from '@/utils/sanitize'
 
 // ---------- 状态 ----------
 const sessions = ref<SessionItem[]>([])
@@ -38,12 +39,15 @@ const quickQuestions = [
 ]
 
 // ---------- Markdown 渲染 ----------
+// H4：AI 回复渲染为 HTML 后经 v-html 注入，必须先经 sanitizeHtml 白名单净化，
+// 防止 LLM 输出被注入 <script>/on* 事件等 XSS 载荷。
 function renderMarkdown(content: string): string {
   if (!content) return ''
-  return marked.parse(content, {
+  const rendered = marked.parse(content, {
     breaks: true,
     gfm: true,
   }) as string
+  return sanitizeHtml(rendered)
 }
 
 // ---------- 会话操作 ----------

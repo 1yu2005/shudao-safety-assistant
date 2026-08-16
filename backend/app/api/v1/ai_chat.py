@@ -24,6 +24,7 @@ from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.rate_limit import rate_limiter
 from app.core.response import success_response, BizException
 from app.models.user import User
 from app.models.chat import ChatSession, ChatMessage
@@ -39,9 +40,10 @@ def _sse(event: str, payload: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-@router.post("/chat/{session_id}")
+@router.post("/chat/{session_id}", summary="发起对话（SSE 流式，D6 限流）")
 async def chat(session_id: int, body: ChatMessageIn, db: AsyncSession = Depends(get_db),
-               user: User = Depends(get_current_user)):
+               user: User = Depends(get_current_user),
+               _: None = Depends(rate_limiter("chat", settings.RATE_LIMIT_CHAT_MAX))):
     """发起对话，SSE 流式返回。"""
     # 懒加载关系在异步下会报 MissingGreenlet，需 selectinload 预加载 messages
     result = await db.execute(

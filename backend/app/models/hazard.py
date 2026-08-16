@@ -48,10 +48,17 @@ class Hazard(Base):
     images: Mapped[Optional[list]] = mapped_column(
         JSON, nullable=True, comment="图片 URL 列表，格式：['/uploads/xxx.jpg']"
     )
+    # G8：乐观锁版本号。每次 UPDATE 由 SQLAlchemy 自动 +1，
+    # 并发修改时旧版本提交将抛出 StaleDataError → 服务层转 409，提示刷新重试。
+    version: Mapped[int] = mapped_column(
+        default=1, nullable=False, comment="乐观锁版本号（并发控制）"
+    )
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), comment="创建时间")
     updated_at: Mapped[datetime] = mapped_column(
         server_default=func.now(), onupdate=func.now(), comment="更新时间"
     )
+
+    __mapper_args__ = {"version_id_col": version}
 
     # 关系
     assignments = relationship(

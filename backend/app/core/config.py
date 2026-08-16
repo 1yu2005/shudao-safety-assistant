@@ -91,5 +91,26 @@ class Settings(BaseSettings):
     # 缺省时回退到内置 Windows 字体候选链（仅本机开发有效）。
     FONT_PATH: str = ""  # 中文字体目录（如 /usr/share/fonts/truetype/msyh 或 C:/Windows/Fonts）
 
+    # ---------- 密码重置（B2） ----------
+    # 项目暂无邮件/短信通道：忘记密码接口生成一次性 token，重置链接
+    # 直接回传前端（演示/内网可用）；接入邮件网关后可改为仅发邮件。
+    PASSWORD_RESET_TTL_MINUTES: int = 30  # 重置 token 有效期（分钟）
+    APP_BASE_URL: str = "http://localhost:5173"  # 前端地址，用于拼接待办链接（重置/通知）
+
+    # ---------- API 限流（D6） ----------
+    RATE_LIMIT_LOGIN_MAX: int = 10  # 登录端点：每窗口每 IP 最大请求数
+    RATE_LIMIT_CHAT_MAX: int = 30  # AI 对话（SSE）：每窗口每用户最大请求数
+    RATE_LIMIT_RECOGNITION_MAX: int = 20  # 隐患识别：每窗口每用户最大请求数
+    RATE_LIMIT_PPT_MAX: int = 10  # PPT 大纲生成：每窗口每用户最大请求数
+    RATE_LIMIT_WINDOW_SECONDS: int = 60  # 限流窗口时长（秒），默认 1 分钟
+
+    # ---------- 数据保留策略（H5） ----------
+    # 清理脚本 backend/scripts/cleanup_old_data.py 按以下天数执行删除，
+    # 超过保留期的历史数据会被清理，避免无限增长。
+    RETENTION_AUDIT_LOGS_DAYS: int = 365  # 审计日志保留天数
+    RETENTION_CHAT_MESSAGES_DAYS: int = 180  # AI 对话消息保留天数
+    RETENTION_PPT_FILES_DAYS: int = 180  # PPT 文件与项目保留天数
+    RETENTION_NOTIFICATIONS_DAYS: int = 90  # 消息通知保留天数
+
 
 settings = Settings()

@@ -1,14 +1,18 @@
-"""认证 API — 注册 / 登录 / 登出 / 获取当前用户 / 修改密码 / 编辑个人信息。"""
+"""认证 API — 注册 / 登录 / 登出 / 获取当前用户 / 修改密码 / 编辑个人信息 / 忘记重置密码。"""
 
-from datetime import datetime, timezone
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import select, func
+from loguru import logger
+from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.rate_limit import rate_limiter
 from app.core.redis import get_redis
 from app.core.response import BizException, success_response
 from app.core.security import (
@@ -17,6 +21,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -24,6 +29,8 @@ from app.schemas.auth import (
     UserInfo,
     ChangePasswordRequest,
     UpdateProfileRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
 )
 from app.services.audit_service import record_audit
 
@@ -71,13 +78,15 @@ async def register(
     )
 
 
-@router.post("/login")
+@router.post("/login", summary="用户登录（D1 失败锁定 / D6 限流）")
 async def login(
     req: LoginRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(rate_limiter("login", settings.RATE_LIMIT_LOGIN_MAX)),
 ):
     """登录。D1：连续失败达到阈值后按「用户名+IP」临时锁定，防暴力破解。
+    D6：按 IP 限流，超出窗口内上限返回 429。
     D9：审批未通过（pending/rejected）的账号拒绝登录。C1：成功登录更新 last_login。"""
     redis = get_redis()
     ip = request.client.host if request.client else "unknown"
@@ -220,3 +229,97 @@ async def update_profile(
     return success_response(
         data=UserInfo.model_validate(current_user).model_dump()
     )
+
+
+@router.post("/forgot-password", summary="忘记密码：申请重置令牌（B2）")
+async def forgot_password(
+    req: ForgotPasswordRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(rate_limiter("forgot_password", settings.RATE_LIMIT_LOGIN_MAX)),
+):
+    """通过用户名或邮箱申请重置密码。
+
+    - 无论账号是否存在均返回「已发送」类提示，避免枚举有效账号（与登录错误口径一致）；
+    - 项目暂无邮件通道：生成一次性 token 后直接回传 reset_link（演示/内网可用），
+      接入邮件网关后应改为仅发送邮件、不回传链接；
+    - token 仅以 SHA-256 摘要入库，30 分钟有效、一次性使用。
+    """
+    identifier = req.identifier.strip()
+    result = await db.execute(
+        select(User).where(or_(User.username == identifier, User.email == identifier))
+    )
+    user = result.scalar_one_or_none()
+
+    if user is None or not user.is_active:
+        # 账号不存在/已禁用也返回同样提示（防枚举）
+        return success_response(
+            data=None,
+            message="若账号存在，重置链接已生成（演示环境同时返回 reset_link）",
+        )
+
+    # 生成一次性 token（明文仅存在于响应中，库中只存摘要）
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    expires_at = datetime.utcnow() + timedelta(
+        minutes=settings.PASSWORD_RESET_TTL_MINUTES
+    )
+    db.add(PasswordResetToken(user_id=user.id, token_hash=token_hash, expires_at=expires_at))
+    await db.commit()
+
+    reset_link = (
+        f"{settings.APP_BASE_URL.rstrip('/')}/reset-password?token={token}"
+    )
+    logger.info("密码重置令牌已生成 user_id={}（有效期 {} 分钟）", user.id, settings.PASSWORD_RESET_TTL_MINUTES)
+    return success_response(
+        data={"reset_link": reset_link},
+        message="若账号存在，重置链接已生成（演示环境直接返回，正式环境改为邮件发送）",
+    )
+
+
+@router.post("/reset-password", summary="重置密码（B2）")
+async def reset_password(
+    req: ResetPasswordRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """使用一次性 token 重置密码：校验有效期与未使用，成功后标记 used 并写审计。"""
+    token_hash = hashlib.sha256(req.token.encode()).hexdigest()
+    result = await db.execute(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+    )
+    record = result.scalar_one_or_none()
+
+    # 令牌无效 / 已使用 / 已过期统一提示，不泄露具体原因
+    now = datetime.utcnow()
+    if record is None or record.used or record.expires_at < now:
+        raise BizException(
+            code=1010,
+            message="重置链接无效或已过期，请重新申请",
+            http_status=400,
+        )
+
+    user_result = await db.execute(select(User).where(User.id == record.user_id))
+    user = user_result.scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise BizException(
+            code=1010,
+            message="重置链接无效或已过期，请重新申请",
+            http_status=400,
+        )
+
+    # 更新密码并作废令牌（一次性）
+    user.password_hash = hash_password(req.new_password)
+    record.used = True
+    await record_audit(
+        db,
+        user_id=user.id,
+        action_type="password_reset",
+        target_type="user",
+        target_id=user.id,
+        details={"reset": True},
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent", ""),
+    )
+    await db.commit()
+    return success_response(message="密码重置成功，请使用新密码登录")

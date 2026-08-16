@@ -77,3 +77,10 @@ export const getPptProjects = (params: {
 export const getTemplates = () => {
   return request.get('/ppt/templates')
 }
+
+/**
+ * 删除PPT项目（G7：后端联动删除生成的 .pptx 文件）
+ */
+export const deleteProject = (id: number) => {
+  return request.delete(`/ppt/projects/${id}`)
+}

@@ -71,6 +71,23 @@ def create_app() -> FastAPI:
         expose_headers=["Content-Disposition"],
     )
 
+    # H4：安全响应头（CSP/点击劫持/MIME 嗅探/Referrer 策略）。
+    # /docs /redoc 为 Swagger 静态页面（依赖 CDN 脚本），排除在 CSP 之外以免破坏。
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path not in ("/docs", "/redoc", "/openapi.json"):
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; "
+                "img-src 'self' data:; "
+                "style-src 'self' 'unsafe-inline'; "
+                "script-src 'self'"
+            )
+        return response
+
     # ---------- 全局异常处理 ----------
     @app.exception_handler(BizException)
     async def biz_exception_handler(request: Request, exc: BizException):
@@ -144,11 +161,12 @@ def create_app() -> FastAPI:
 
     _log_effective_config()
 
-    # ---------- 静态文件挂载（上传图片访问） ----------
+    # ---------- 静态文件挂载（上传图片访问，D5 分目录） ----------
     from fastapi.staticfiles import StaticFiles
 
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    os.makedirs(os.path.join(settings.UPLOAD_DIR, "recognition"), exist_ok=True)
+    for sub in ("recognition", "hazards", "avatars"):
+        os.makedirs(os.path.join(settings.UPLOAD_DIR, sub), exist_ok=True)
     app.mount(
         "/uploads",
         StaticFiles(directory=settings.UPLOAD_DIR),
@@ -156,7 +174,10 @@ def create_app() -> FastAPI:
     )
 
     # ---------- 路由注册 ----------
-    from app.api.v1 import auth, upload, hazards, users, recognition, ai_session, ai_chat, ppt, hazard_stats, admin, health
+    from app.api.v1 import (
+        auth, upload, hazards, users, recognition, ai_session, ai_chat,
+        ppt, hazard_stats, admin, health, notifications, kb,
+    )
     app.include_router(health.router, prefix="/api/v1", tags=["健康检查"])
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["认证"])
     app.include_router(upload.router, prefix="/api/v1/upload", tags=["文件上传"])
@@ -166,6 +187,8 @@ def create_app() -> FastAPI:
     app.include_router(hazards.router, prefix="/api/v1/hazards", tags=["隐患管理"])
     app.include_router(users.router, prefix="/api/v1/users", tags=["用户"])
     app.include_router(admin.router, prefix="/api/v1/admin", tags=["管理员"])
+    app.include_router(notifications.router, prefix="/api/v1/notifications", tags=["消息通知"])
+    app.include_router(kb.router, prefix="/api/v1/admin/kb", tags=["管理员-知识库"])
     app.include_router(ai_session.router, prefix="/api/v1", tags=["AI 会话"])
     app.include_router(ai_chat.router, prefix="/api/v1", tags=["AI对话"])
     app.include_router(recognition.router, prefix="/api/v1/recognition", tags=["隐患识别"])

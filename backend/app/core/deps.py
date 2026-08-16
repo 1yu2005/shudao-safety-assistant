@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.permissions import ensure_roles
 from app.core.redis import get_redis
 from app.core.response import BizException
 from app.core.security import decode_access_token
@@ -74,14 +75,9 @@ def require_role(role: str) -> Callable:
     """角色权限校验依赖工厂。用法：Depends(require_role("admin"))。
 
     先执行 get_current_user 获取当前用户，再校验其角色是否匹配。
-    角色不匹配返回 403。
+    校验逻辑收敛到 permissions.ensure_roles（G2），角色不匹配返回 403。
     """
     async def _check(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role != role:
-            raise BizException(
-                code=1003,
-                message=f"需要 {role} 角色权限",
-                http_status=403,
-            )
+        ensure_roles(current_user, (role,))
         return current_user
     return _check

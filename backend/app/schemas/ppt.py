@@ -1,8 +1,14 @@
 """PPT相关的Pydantic Schema定义"""
 
+import re
 from typing import List, Optional
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+# 模板标识白名单字符（内置模板 business_blue 等、管理员上传的 slug 化模板均符合），
+# 防止非法值携带路径穿越字符进入模板文件查找逻辑。
+_TEMPLATE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,50}$")
 
 
 # ========== 请求Schema ==========
@@ -18,8 +24,15 @@ class GenerateOutlineIn(BaseModel):
     @field_validator('template')
     @classmethod
     def validate_template(cls, v):
-        """模板非法值回退默认 business_blue（契约：template 非法值回退默认）"""
-        if v not in ['business_blue', 'safety_orange', 'tech_green']:
+        """模板标识仅做格式校验：空值或非法字符回退默认 business_blue。
+
+        具体「该模板是否存在/可用」由生成服务校验（内置映射或已上传 .pptx 文件），
+        这里不再维护内置模板白名单，否则管理员上传的自定义模板会被误回退。
+        """
+        if v is None or not v.strip():
+            return 'business_blue'
+        v = v.strip()
+        if not _TEMPLATE_ID_RE.match(v):
             return 'business_blue'
         return v
 

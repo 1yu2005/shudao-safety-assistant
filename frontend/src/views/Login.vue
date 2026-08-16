@@ -107,6 +107,9 @@ async function handleLogin() {
       <div class="login-footer">
         <span class="login-tip">没有账号？</span>
         <el-link type="primary" @click="$router.push('/register')">立即注册</el-link>
+        <el-divider direction="vertical" />
+        <!-- B2：忘记密码入口 -->
+        <el-link type="primary" @click="$router.push('/forgot-password')">忘记密码</el-link>
       </div>
     </el-card>
   </div>

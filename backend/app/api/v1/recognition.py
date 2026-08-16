@@ -11,7 +11,9 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, UploadFile
 
+from app.core.config import settings
 from app.core.deps import get_current_user
+from app.core.rate_limit import rate_limiter
 from app.core.response import BizException, success_response
 from app.models.user import User
 from app.schemas.recognition import RecognitionResponse
@@ -22,10 +24,11 @@ _ALLOWED_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 _MAX_SIZE = 10 * 1024 * 1024  # 10MB
 
 
-@router.post("/detect", summary="隐患图片智能识别（YOLO + VLM）")
+@router.post("/detect", summary="隐患图片智能识别（YOLO + VLM，D6 限流）")
 async def detect_hazard(
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
+    _: None = Depends(rate_limiter("recognition", settings.RATE_LIMIT_RECOGNITION_MAX)),
 ):
     """
     上传图片，返回带框标注图 URL、原图 URL、识别结果列表与表单自动填充建议。

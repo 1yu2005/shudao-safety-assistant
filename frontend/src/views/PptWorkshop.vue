@@ -250,6 +250,10 @@
             <el-button @click="createNewProject">
               🆕 创建新项目
             </el-button>
+            <!-- G7：删除项目（后端联动删除生成的 .pptx 文件） -->
+            <el-button type="danger" plain @click="handleDeleteProject">
+              🗑 删除项目
+            </el-button>
           </div>
         </div>
       </el-card>
@@ -268,6 +272,7 @@ import {
   getGenerateStatus,
   downloadPPT as downloadPPTApi,
   getTemplates,
+  deleteProject,
 } from '@/api/ppt'
 
 // 定义项目数据类型
@@ -527,6 +532,28 @@ const downloadPPT = async () => {
     ElMessage.success('下载成功')
   } catch (error) {
     ElMessage.error('下载失败：' + getErrMsg(error))
+  }
+}
+
+// G7：删除当前项目（二次确认；生成中后端禁止删除）
+const handleDeleteProject = async () => {
+  if (!currentProject.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确认删除项目「${currentProject.value.title}」？生成的 PPT 文件将一并删除，且不可恢复。`,
+      '删除确认',
+      { type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await deleteProject(currentProject.value.id)
+    ElMessage.success('项目已删除')
+    currentStep.value = 1
+    currentProject.value = null
+  } catch (error) {
+    ElMessage.error('删除失败：' + getErrMsg(error))
   }
 }
 

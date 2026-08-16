@@ -177,6 +177,7 @@ class HazardResponse(BaseModel):
     current_assignee_id: Optional[int]  # 当前指派的责任人 ID（如有）
     current_assignee_name: Optional[str]  # 当前责任人姓名
     deadline: Optional[datetime]  # 当前派单的截止日期
+    version: Optional[int] = 1  # G8：乐观锁版本号（详情返回给前端感知并发冲突）
 
     model_config = {"from_attributes": True}
 

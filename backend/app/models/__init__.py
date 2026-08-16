@@ -14,6 +14,10 @@ from app.models.hazard import (  # noqa: F401
 from app.models.chat import ChatSession, ChatMessage  # noqa: F401
 from app.models.ppt import PptProject  # noqa: F401
 from app.models.audit_log import AuditLog  # noqa: F401
+from app.models.notification import Notification  # noqa: F401
+from app.models.password_reset_token import PasswordResetToken  # noqa: F401
+from app.models.knowledge_document import KnowledgeDocument  # noqa: F401
+from app.models.ppt_template import PptTemplate  # noqa: F401
 
 __all__ = [
     "User",
@@ -25,4 +29,8 @@ __all__ = [
     "ChatMessage",
     "PptProject",
     "AuditLog",
+    "Notification",
+    "PasswordResetToken",
+    "KnowledgeDocument",
+    "PptTemplate",
 ]

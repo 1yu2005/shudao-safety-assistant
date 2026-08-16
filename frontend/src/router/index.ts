@@ -27,6 +27,19 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/Register.vue'),
     meta: { requiresAuth: false },
   },
+  // 忘记/重置密码（B2）：无需登录
+  {
+    path: '/forgot-password',
+    name: 'ForgotPassword',
+    component: () => import('@/views/ForgotPassword.vue'),
+    meta: { requiresAuth: false },
+  },
+  {
+    path: '/reset-password',
+    name: 'ResetPassword',
+    component: () => import('@/views/ResetPassword.vue'),
+    meta: { requiresAuth: false },
+  },
   {
     path: '/',
     component: () => import('@/layouts/MainLayout.vue'),
@@ -39,14 +52,37 @@ const routes: RouteRecordRaw[] = [
       { path: 'recognition', name: 'HazardRecognition', component: () => import('@/views/HazardRecognition.vue'), meta: { requiresAuth: true } },
       { path: 'ai', name: 'AIChat', component: () => import('@/views/AIChat.vue'), meta: { requiresAuth: true } },
       { path: 'ppt', name: 'PptWorkshop', component: () => import('@/views/PptWorkshop.vue'), meta: { requiresAuth: true } },
+      // 个人中心（E2）
+      { path: 'profile', name: 'Profile', component: () => import('@/views/Profile.vue'), meta: { requiresAuth: true, title: '个人中心' } },
     ],
   },
-  // 管理员用户管理（C1）：仅 admin 角色可访问（守卫 meta.roles 校验）
+  // 管理员页面（仅 admin 角色可访问，守卫 meta.roles 校验）
   {
     path: '/admin/users',
     name: 'UserManage',
     component: () => import('@/views/admin/UserManage.vue'),
     meta: { requiresAuth: true, roles: ['admin'], title: '用户管理' },
+  },
+  // 管理员控制台（E3）
+  {
+    path: '/admin/console',
+    name: 'AdminConsole',
+    component: () => import('@/views/admin/Console.vue'),
+    meta: { requiresAuth: true, roles: ['admin'], title: '控制台' },
+  },
+  // 知识库管理（E4）
+  {
+    path: '/admin/kb',
+    name: 'KbManage',
+    component: () => import('@/views/admin/KbManage.vue'),
+    meta: { requiresAuth: true, roles: ['admin'], title: '知识库管理' },
+  },
+  // PPT 模板管理（E5）
+  {
+    path: '/admin/ppt-templates',
+    name: 'PptTemplates',
+    component: () => import('@/views/admin/PptTemplates.vue'),
+    meta: { requiresAuth: true, roles: ['admin'], title: 'PPT 模板管理' },
   },
 ]
 

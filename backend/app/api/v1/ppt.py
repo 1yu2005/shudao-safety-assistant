@@ -1,27 +1,35 @@
-"""PPT功能API接口（8 端点，契约见 03_API接口文档.md 第 5 章）
+"""PPT功能API接口（13 端点，契约见 03_API接口文档.md 第 5 章）
 
 状态机：outlining → outline_confirmed → generating → completed/failed
 - POST /outline 创建项目（status=outlining）
 - PUT  /outline/{id} 编辑大纲 → outline_confirmed
 - POST /generate/{id} 生成（仅 outline_confirmed / failed 可重试）
 - 任一步失败置 failed，failed 允许重新生成
+
+E5 模板管理（admin）：/admin/templates 列表/上传/设默认/删除
+G7 文件清理：DELETE /projects/{id} 删除项目并联动删除生成的 .pptx 文件
 """
 
 import asyncio
+import os
+import re
+import uuid
 from pathlib import Path
 from typing import Optional, Set
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile, Query
 from fastapi.responses import FileResponse
 from loguru import logger
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import async_session, get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_role
+from app.core.rate_limit import rate_limiter
 from app.core.response import BizException, success_response
 from app.models.ppt import PptProject
+from app.models.ppt_template import PptTemplate
 from app.models.user import User
 from app.schemas.ppt import (
     GenerateOutlineIn,
@@ -47,6 +55,9 @@ _progress_cache: dict[int, dict] = {}
 # 持有后台任务引用，防止被 GC 回收导致任务中断
 _bg_tasks: Set[asyncio.Task] = set()
 
+# E5：上传模板大小上限（.pptx ≤ 20MB）
+_TEMPLATE_MAX_SIZE = 20 * 1024 * 1024
+
 
 # ========== 辅助函数 ==========
 async def _get_owned_project(project_id: int, user_id: int, db: AsyncSession) -> PptProject:
@@ -71,11 +82,12 @@ def _spawn_bg_task(coro):
 
 
 # ========== 1. 生成大纲（创建项目） ==========
-@router.post("/outline", summary="生成PPT大纲并创建项目")
+@router.post("/outline", summary="生成PPT大纲并创建项目（D6 限流）")
 async def generate_outline(
     request: GenerateOutlineIn,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(rate_limiter("ppt_outline", settings.RATE_LIMIT_PPT_MAX)),
 ):
     """生成大纲，创建项目（status=outlining），返回 {project_id, title, outline}"""
     outline_data = await ppt_service.generate_outline(
@@ -329,9 +341,180 @@ async def update_slide(
     return success_response(data={"project_id": project_id, "slide_index": slide_index, "updated": True})
 
 
-# ========== 8. 模板列表 ==========
+# ========== 8. 模板列表（E5：内置映射 + 数据库上传模板合并） ==========
 @router.get("/templates", summary="获取模板列表")
-async def list_templates():
-    """读 template_mapping.json，返回 [{id, name, description, preview}]"""
-    templates = template_service.list_templates()
-    return success_response(data=[TemplateOut(**t).model_dump() for t in templates])
+async def list_templates(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    """合并返回内置模板（template_mapping.json）与管理员上传模板（ppt_templates 表）。"""
+    builtin = template_service.list_templates()
+
+    # 上传模板（is_builtin=False）从 DB 读取
+    result = await db.execute(
+        select(PptTemplate).where(PptTemplate.is_builtin.is_(False))
+    )
+    uploaded = result.scalars().all()
+
+    merged = [
+        TemplateOut(**t).model_dump() for t in builtin
+    ] + [
+        TemplateOut(
+            id=t.template_id,
+            name=t.name,
+            description=t.description or "",
+            preview=Path(t.file_path).exists(),
+        ).model_dump()
+        for t in uploaded
+    ]
+    return success_response(data=merged)
+
+
+# ========== 9. 删除项目（G7：联动清理生成的 .pptx 文件） ==========
+@router.delete("/projects/{project_id}", summary="删除PPT项目（联动删除文件）")
+async def delete_project(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """删除项目；生成中（generating）禁止删除，避免后台任务写入已删记录。"""
+    project = await _get_owned_project(project_id, current_user.id, db)
+
+    if project.status == "generating":
+        raise BizException(4008, "生成中不可删除，请等待生成完成")
+
+    # 联动删除生成的 .pptx 文件（G7 文件清理）
+    if project.file_path:
+        try:
+            if os.path.exists(project.file_path):
+                os.remove(project.file_path)
+        except OSError as e:
+            logger.warning("删除 PPT 文件失败 project_id={} : {}", project_id, e)
+
+    await db.delete(project)
+    await db.commit()
+    return success_response(message="项目已删除")
+
+
+# ========== 10-13. 模板管理（E5，admin 专属） ==========
+def _slugify(name: str) -> str:
+    """将上传文件名转为安全的模板标识（字母数字下划线，其余转 _）。"""
+    stem = Path(name).stem.lower()
+    stem = re.sub(r"[^a-z0-9_]", "_", stem).strip("_")
+    return stem or "template"
+
+
+@router.get("/admin/templates", summary="管理员：模板列表（含内置）")
+async def admin_list_templates(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_role("admin")),
+):
+    """管理员查看全部模板（内置 + 上传），含 is_default/is_builtin 标记。"""
+    result = await db.execute(select(PptTemplate).order_by(PptTemplate.id))
+    templates = result.scalars().all()
+    return success_response(data=[
+        {
+            "id": t.id,
+            "template_id": t.template_id,
+            "name": t.name,
+            "description": t.description,
+            "is_default": t.is_default,
+            "is_builtin": t.is_builtin,
+            "file_exists": Path(t.file_path).exists(),
+            "created_at": t.created_at.isoformat() if t.created_at else None,
+        }
+        for t in templates
+    ])
+
+
+@router.post("/admin/templates", summary="管理员：上传PPT模板（.pptx）")
+async def admin_upload_template(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_role("admin")),
+):
+    """上传 .pptx 模板：文件存 PPT_TEMPLATE_DIR/{template_id}.pptx，登记到 ppt_templates 表。"""
+    filename = file.filename or "template.pptx"
+    if not filename.lower().endswith(".pptx"):
+        raise BizException(code=2003, message="仅支持 .pptx 模板文件")
+
+    content = await file.read()
+    if not content:
+        raise BizException(code=2002, message="上传文件为空")
+    if len(content) > _TEMPLATE_MAX_SIZE:
+        raise BizException(code=2002, message="模板文件超过大小限制（最大 20MB）")
+
+    # 模板标识：文件名 slug 化；冲突时追加随机后缀，循环确保唯一
+    # （避免同名多次上传时用确定性后缀仍可能与既有记录冲突，触发唯一约束异常）
+    template_id = _slugify(Path(filename).stem)
+    while (await db.execute(
+        select(PptTemplate).where(PptTemplate.template_id == template_id)
+    )).scalar_one_or_none() is not None:
+        template_id = f"{template_id}_{uuid.uuid4().hex[:6]}"
+
+    os.makedirs(settings.PPT_TEMPLATE_DIR, exist_ok=True)
+    file_path = os.path.join(settings.PPT_TEMPLATE_DIR, f"{template_id}.pptx")
+    with open(file_path, "wb") as f:
+        f.write(content)
+
+    template = PptTemplate(
+        template_id=template_id,
+        name=Path(filename).stem,
+        description="管理员上传模板",
+        file_path=file_path,
+        is_default=False,
+        is_builtin=False,
+        created_by=admin.id,
+    )
+    db.add(template)
+    await db.commit()
+    await db.refresh(template)
+    return success_response(
+        data={"id": template.id, "template_id": template.template_id},
+        message="模板上传成功",
+    )
+
+
+@router.put("/admin/templates/{template_id}/default", summary="管理员：设为默认模板")
+async def admin_set_default_template(
+    template_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_role("admin")),
+):
+    """将指定上传模板设为默认；同一时间仅一个默认（其余清零）。"""
+    template = (await db.execute(
+        select(PptTemplate).where(PptTemplate.template_id == template_id)
+    )).scalar_one_or_none()
+    if template is None:
+        raise BizException(code=2001, message="模板不存在", http_status=404)
+
+    await db.execute(update(PptTemplate).values(is_default=False))
+    template.is_default = True
+    await db.commit()
+    return success_response(message="已设为默认模板")
+
+
+@router.delete("/admin/templates/{template_id}", summary="管理员：删除上传模板")
+async def admin_delete_template(
+    template_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_role("admin")),
+):
+    """删除上传模板（内置模板受保护不可删）；联动删除文件与登记记录。"""
+    template = (await db.execute(
+        select(PptTemplate).where(PptTemplate.template_id == template_id)
+    )).scalar_one_or_none()
+    if template is None:
+        raise BizException(code=2001, message="模板不存在", http_status=404)
+    if template.is_builtin:
+        raise BizException(code=1001, message="内置模板不可删除")
+
+    try:
+        if os.path.exists(template.file_path):
+            os.remove(template.file_path)
+    except OSError as e:
+        logger.warning("删除模板文件失败: {}", e)
+
+    await db.delete(template)
+    await db.commit()
+    return success_response(message="模板已删除")
