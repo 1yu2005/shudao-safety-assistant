@@ -1,9 +1,9 @@
-"""认证 API — 注册 / 登录 / 登出 / 获取当前用户。"""
+"""认证 API — 注册 / 登录 / 登出 / 获取当前用户 / 修改密码 / 编辑个人信息。"""
 
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -18,7 +18,14 @@ from app.core.security import (
     verify_password,
 )
 from app.models.user import User
-from app.schemas.auth import LoginRequest, RegisterRequest, UserInfo
+from app.schemas.auth import (
+    LoginRequest,
+    RegisterRequest,
+    UserInfo,
+    ChangePasswordRequest,
+    UpdateProfileRequest,
+)
+from app.services.audit_service import record_audit
 
 router = APIRouter()
 
@@ -33,7 +40,7 @@ async def register(
     if result.scalar_one_or_none() is not None:
         raise BizException(code=1004, message="用户名已存在")
 
-    # 2. 创建用户（role 服务端硬编码为 "employee"）
+    # 2. 创建用户（role 服务端硬编码为 "employee"；D9：启用审批时默认待审批）
     user = User(
         username=req.username,
         password_hash=hash_password(req.password),
@@ -42,14 +49,18 @@ async def register(
         department=req.department,
         phone=req.phone,
         email=req.email,
+        approval_status="pending" if settings.REGISTER_APPROVAL_ENABLED else "approved",
     )
     db.add(user)
     await db.commit()
     await db.refresh(user)
 
-    # 3. 签发 Token（注册即登录）
-    access_token = create_access_token(user.id)
+    # 3. 启用审批：不签发 token、不自动登录，等管理员审批
+    if settings.REGISTER_APPROVAL_ENABLED:
+        return success_response(message="注册成功，请等待管理员审批后登录")
 
+    # 4. 关闭审批：保持原「注册即登录」行为
+    access_token = create_access_token(user.id)
     return success_response(
         data={
             "access_token": access_token,
@@ -66,7 +77,8 @@ async def login(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """登录。D1：连续失败达到阈值后按「用户名+IP」临时锁定，防暴力破解。"""
+    """登录。D1：连续失败达到阈值后按「用户名+IP」临时锁定，防暴力破解。
+    D9：审批未通过（pending/rejected）的账号拒绝登录。C1：成功登录更新 last_login。"""
     redis = get_redis()
     ip = request.client.host if request.client else "unknown"
     fail_key = f"login_fail:{req.username}:{ip}"
@@ -101,10 +113,23 @@ async def login(
     if not user.is_active:
         raise BizException(code=1003, message="账号已被禁用", http_status=403)
 
-    # 5. 登录成功：清零失败计数，避免历史失败误锁
+    # 5. D9 审批状态检查（密码正确后再提示，避免暴露审批信息给未授权探测）
+    if user.approval_status == "pending":
+        raise BizException(code=1008, message="账号待管理员审批，请耐心等待", http_status=403)
+    if user.approval_status == "rejected":
+        raise BizException(code=1009, message="注册申请已被拒绝，请联系管理员", http_status=403)
+
+    # 6. 登录成功：清零失败计数，避免历史失败误锁
     await redis.delete(fail_key)
 
-    # 6. 签发 Token
+    # 7. 更新最后登录时间（DB 服务器时间，与 created_at/updated_at 口径一致）
+    user.last_login = func.now()
+    await db.commit()
+    # commit 后 last_login 是 SQL 表达式对象（expire_on_commit=False 不自动刷新），
+    # 显式 refresh 使其变为真实 datetime，避免后续序列化/比较踩到表达式对象
+    await db.refresh(user, attribute_names=["last_login"])
+
+    # 8. 签发 Token
     access_token = create_access_token(user.id)
 
     return success_response(
@@ -143,6 +168,55 @@ async def logout(
 async def get_me(
     current_user: User = Depends(get_current_user),
 ):
+    return success_response(
+        data=UserInfo.model_validate(current_user).model_dump()
+    )
+
+
+@router.put("/me/password")
+async def change_password(
+    req: ChangePasswordRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """修改密码（B3）：验证旧密码通过后更新为新密码，并写入审计日志。"""
+    # 1. 校验旧密码（与登录失败同码 401，避免暴露额外信息）
+    if not verify_password(req.old_password, current_user.password_hash):
+        raise BizException(code=1002, message="旧密码错误", http_status=401)
+
+    # 2. 两次新密码一致性与「新旧不同」已在 schema model_validator 校验
+
+    # 3. 更新密码哈希并持久化（审计不记录明文/哈希，只记状态）
+    current_user.password_hash = hash_password(req.new_password)
+    await record_audit(
+        db,
+        user_id=current_user.id,
+        action_type="password_change",
+        target_type="user",
+        target_id=current_user.id,
+        details={"changed": True},
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent", ""),
+    )
+    await db.commit()
+    return success_response(message="密码修改成功")
+
+
+@router.put("/me")
+async def update_profile(
+    req: UpdateProfileRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """编辑个人信息（B4）：仅更新显式传入的非敏感字段，返回最新用户信息。"""
+    payload = req.model_dump(exclude_unset=True)
+    for field, value in payload.items():
+        if value is not None:
+            setattr(current_user, field, value)
+
+    await db.commit()
+    await db.refresh(current_user)
     return success_response(
         data=UserInfo.model_validate(current_user).model_dump()
     )

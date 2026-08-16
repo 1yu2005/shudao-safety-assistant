@@ -1,6 +1,6 @@
 """认证模块 Pydantic Schema — 请求校验 + 响应序列化。"""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 # ---------- 请求 Schema ----------
@@ -57,6 +57,64 @@ class LoginRequest(BaseModel):
         max_length=128,
         description="明文密码",
     )
+
+
+# ---------- 个人账号安全（B3/B4） ----------
+
+class ChangePasswordRequest(BaseModel):
+    """修改密码请求（B3）：验证旧密码后更新为新密码。"""
+    old_password: str = Field(..., min_length=6, max_length=128, description="旧密码")
+    new_password: str = Field(..., min_length=6, max_length=128, description="新密码")
+    confirm_password: str = Field(..., min_length=6, max_length=128, description="确认新密码")
+
+    @model_validator(mode="after")
+    def _validate_passwords(self) -> "ChangePasswordRequest":
+        if self.new_password != self.confirm_password:
+            raise ValueError("两次输入的新密码不一致")
+        if self.new_password == self.old_password:
+            raise ValueError("新密码不能与旧密码相同")
+        return self
+
+
+class UpdateProfileRequest(BaseModel):
+    """个人信息编辑请求（B4）：所有字段可选，仅更新显式传入的非敏感字段。
+
+    username/role/is_active/password_hash 等敏感字段不在本 schema 中定义，
+    即使前端误传也不会被更新。
+    """
+    real_name: str | None = Field(default=None, min_length=1, max_length=50, description="真实姓名")
+    department: str | None = Field(default=None, max_length=100, description="所属部门")
+    phone: str | None = Field(default=None, max_length=20, description="联系电话")
+    email: str | None = Field(default=None, max_length=100, description="电子邮箱")
+    avatar_url: str | None = Field(default=None, max_length=500, description="头像地址")
+
+
+# ---------- 管理员（C1/C2/D9） ----------
+
+class AdminUserUpdateRequest(BaseModel):
+    """管理员编辑用户非敏感信息（C1）。禁止修改 username/role/is_active/password。"""
+    real_name: str | None = Field(default=None, min_length=1, max_length=50, description="真实姓名")
+    department: str | None = Field(default=None, max_length=100, description="所属部门")
+    phone: str | None = Field(default=None, max_length=20, description="联系电话")
+    email: str | None = Field(default=None, max_length=100, description="电子邮箱")
+    avatar_url: str | None = Field(default=None, max_length=500, description="头像地址")
+
+
+class AdminChangeRoleRequest(BaseModel):
+    """管理员赋予/降级用户角色（C2）。"""
+    role: str = Field(..., description="目标角色：employee/safety_officer/admin")
+
+    @field_validator("role")
+    @classmethod
+    def role_valid(cls, v: str) -> str:
+        if v not in ("employee", "safety_officer", "admin"):
+            raise ValueError("role 必须是 employee、safety_officer 或 admin")
+        return v
+
+
+class RejectUserRequest(BaseModel):
+    """管理员拒绝注册申请（D9）。"""
+    reason: str | None = Field(default=None, max_length=200, description="拒绝原因（选填，写入审计）")
 
 
 # ---------- 响应 Schema ----------

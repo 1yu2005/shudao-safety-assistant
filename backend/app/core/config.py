@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     LOGIN_FAIL_MAX_ATTEMPTS: int = 5  # 登录失败次数阈值，达到后临时锁定
     LOGIN_LOCK_SECONDS: int = 900  # 锁定窗口时长（秒），默认 15 分钟
 
+    # ---------- 注册审批（D9） ----------
+    REGISTER_APPROVAL_ENABLED: bool = True  # 是否启用注册审批：开启时新用户待审批、不自动登录；关闭时保持「注册即登录」
+
     # ---------- LLM ----------
     DASHSCOPE_API_KEY: str = ""  # 通义千问 qwen-plus API Key（主模型）
     DASHSCOPE_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"  # 通义千问 API 端点

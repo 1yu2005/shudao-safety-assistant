@@ -39,7 +39,8 @@ export const useAuthStore = defineStore('auth', () => {
     router.push(redirect || '/')
   }
 
-  // 注册（B1）：后端注册即登录，成功后复用登录的落库与跳转逻辑
+  // 注册（B1）：后端注册即登录（审批关闭时）；启用审批（D9）时不返回 token，
+  // 仅提示「等待管理员审批」，不自动登录
   async function register(payload: {
     username: string
     password: string
@@ -49,11 +50,14 @@ export const useAuthStore = defineStore('auth', () => {
     email?: string
   }) {
     const res = await post<any>('/auth/register', payload)
-    token.value = res.data.access_token
-    userInfo.value = res.data.user
-    localStorage.setItem('token', token.value)
-    localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
-    router.push('/')
+    if (res.data?.access_token) {
+      token.value = res.data.access_token
+      userInfo.value = res.data.user
+      localStorage.setItem('token', token.value)
+      localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
+    }
+    // 返回响应数据，由调用方根据是否有 access_token 决定跳转逻辑
+    return res.data
   }
 
   // 退出登录：先通知后端将 Token 加入黑名单，finally 保证本地状态必被清理

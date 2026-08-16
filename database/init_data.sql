@@ -9,9 +9,10 @@
 
 -- ============================================================
 -- 初始用户（BCrypt 哈希的明文密码均为：admin123）
+-- approval_status 显式置为 approved，避免默认 pending 导致种子账号无法登录
 -- ============================================================
-INSERT INTO users (username, password_hash, real_name, role, department) VALUES
-('admin',    '$2b$12$ge9ygNuZ4.mXSs655Osp.utn0X5fIRAyjRKltVh9BxAUx9aPNTJ26', '系统管理员', 'admin',             '信息中心'),
-('zhangsan', '$2b$12$ge9ygNuZ4.mXSs655Osp.utn0X5fIRAyjRKltVh9BxAUx9aPNTJ26', '张三',       'safety_officer', '安全监察部'),
-('lisi',     '$2b$12$ge9ygNuZ4.mXSs655Osp.utn0X5fIRAyjRKltVh9BxAUx9aPNTJ26', '李四',       'employee',         '工程管理部'),
-('wangwu',   '$2b$12$ge9ygNuZ4.mXSs655Osp.utn0X5fIRAyjRKltVh9BxAUx9aPNTJ26', '王五',       'safety_officer', '安全监察部');
+INSERT INTO users (username, password_hash, real_name, role, department, approval_status) VALUES
+('admin',    '$2b$12$ge9ygNuZ4.mXSs655Osp.utn0X5fIRAyjRKltVh9BxAUx9aPNTJ26', '系统管理员', 'admin',             '信息中心', 'approved'),
+('zhangsan', '$2b$12$ge9ygNuZ4.mXSs655Osp.utn0X5fIRAyjRKltVh9BxAUx9aPNTJ26', '张三',       'safety_officer', '安全监察部', 'approved'),
+('lisi',     '$2b$12$ge9ygNuZ4.mXSs655Osp.utn0X5fIRAyjRKltVh9BxAUx9aPNTJ26', '李四',       'employee',         '工程管理部', 'approved'),
+('wangwu',   '$2b$12$ge9ygNuZ4.mXSs655Osp.utn0X5fIRAyjRKltVh9BxAUx9aPNTJ26', '王五',       'safety_officer', '安全监察部', 'approved');

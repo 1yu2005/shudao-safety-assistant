@@ -25,6 +25,10 @@ function handleLogout() {
         <el-menu-item index="/recognition">隐患识别</el-menu-item>
         <el-menu-item index="/ai">AI 助手</el-menu-item>
         <el-menu-item index="/ppt">PPT 工坊</el-menu-item>
+        <!-- 用户管理（C1）：仅 admin 角色可见 -->
+        <el-menu-item v-if="authStore.userInfo?.role === 'admin'" index="/admin/users">
+          用户管理
+        </el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

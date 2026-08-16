@@ -12,10 +12,13 @@ CREATE TABLE IF NOT EXISTS users (
     email       VARCHAR(100) COMMENT '电子邮箱',
     avatar_url  VARCHAR(500) COMMENT '头像地址',
     is_active   TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '是否启用：1=启用 0=禁用',
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT '注册审批状态：pending=待审批/approved=已通过/rejected=已拒绝（存量用户为 approved）',
+    last_login  DATETIME     NULL COMMENT '最后登录时间',
     created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_users_role (role),
-    INDEX idx_users_department (department)
+    INDEX idx_users_department (department),
+    INDEX idx_users_approval (approval_status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='系统用户表';
 
 -- ============================================================
@@ -134,3 +137,22 @@ CREATE TABLE IF NOT EXISTS ppt_projects (
     INDEX idx_ppt_user (user_id),
     INDEX idx_ppt_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='PPT 制作项目表';
+
+-- ============================================================
+-- audit_logs：敏感操作审计日志（D4）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id     BIGINT       NOT NULL COMMENT '操作人 ID',
+    action_type VARCHAR(50)  NOT NULL COMMENT '操作类型：user_role_change/user_disable/user_enable/password_change/user_approve/user_reject',
+    target_type VARCHAR(50)  NOT NULL COMMENT '目标资源类型：user/...',
+    target_id   BIGINT       NULL COMMENT '目标资源 ID',
+    details     JSON         COMMENT '操作详情（旧值/新值等，不含密码明文/哈希）',
+    ip_address  VARCHAR(45)  NULL COMMENT '操作来源 IP',
+    user_agent  VARCHAR(500) NULL COMMENT 'User-Agent',
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '操作时间',
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    INDEX idx_audit_created (created_at),
+    INDEX idx_audit_action (action_type),
+    INDEX idx_audit_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='敏感操作审计日志表';

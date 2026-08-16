@@ -41,6 +41,13 @@ const routes: RouteRecordRaw[] = [
       { path: 'ppt', name: 'PptWorkshop', component: () => import('@/views/PptWorkshop.vue'), meta: { requiresAuth: true } },
     ],
   },
+  // 管理员用户管理（C1）：仅 admin 角色可访问（守卫 meta.roles 校验）
+  {
+    path: '/admin/users',
+    name: 'UserManage',
+    component: () => import('@/views/admin/UserManage.vue'),
+    meta: { requiresAuth: true, roles: ['admin'], title: '用户管理' },
+  },
 ]
 
 const router = createRouter({
@@ -48,7 +55,7 @@ const router = createRouter({
   routes,
 })
 
-// 全局前置守卫：基于 localStorage 中的 token 判断登录态
+// 全局前置守卫：基于 localStorage 中的 token 判断登录态；meta.roles 做角色鉴权
 router.beforeEach((to, _from, next) => {
   const token = localStorage.getItem('token')
   if (to.meta.requiresAuth && !token) {
@@ -57,6 +64,15 @@ router.beforeEach((to, _from, next) => {
   } else if ((to.path === '/login' || to.path === '/register') && token) {
     // 已登录访问登录/注册页 → 直接进主页
     next('/')
+  } else if (to.meta.roles && token) {
+    // 角色受限页面（如 /admin/users）：非指定角色跳回看板
+    const userInfo = JSON.parse(localStorage.getItem('userInfo') || 'null')
+    const allowed = (to.meta.roles as string[]).includes(userInfo?.role)
+    if (allowed) {
+      next()
+    } else {
+      next('/dashboard')
+    }
   } else {
     next()
   }

@@ -43,6 +43,16 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(
         default=True, nullable=False, comment="是否启用"
     )
+    # D9：注册审批状态（pending=待审批/approved=已通过/rejected=已拒绝）
+    # 种子用户与历史存量用户为 approved，新注册用户由 register 流程显式赋值
+    approval_status: Mapped[str] = mapped_column(
+        String(20), default="pending", nullable=False, index=True,
+        comment="审批状态：pending=待审批/approved=已通过/rejected=已拒绝",
+    )
+    # C1：最后登录时间（nullable 兼容历史数据）
+    last_login: Mapped[Optional[datetime]] = mapped_column(
+        nullable=True, comment="最后登录时间"
+    )
     created_at: Mapped[datetime] = mapped_column(
         server_default=func.now(), comment="创建时间"
     )

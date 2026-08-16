@@ -71,7 +71,7 @@ async function handleRegister() {
   if (!valid) return
   loading.value = true
   try {
-    await authStore.register({
+    const data = await authStore.register({
       username: form.username,
       password: form.password,
       real_name: form.real_name,
@@ -79,7 +79,15 @@ async function handleRegister() {
       phone: form.phone || undefined,
       email: form.email || undefined,
     })
-    ElMessage.success('注册成功，已自动登录')
+    if (data?.access_token) {
+      // 审批关闭：注册即登录
+      ElMessage.success('注册成功，已自动登录')
+      router.push('/')
+    } else {
+      // 启用审批（D9）：注册成功但需管理员审批，回到登录页等待
+      ElMessage.success('注册成功，请等待管理员审批后登录')
+      router.push('/login')
+    }
   } catch (error: any) {
     // 后端业务错误已在 request.ts 拦截器弹出，这里兜底
     ElMessage.error(error.message || '注册失败')
