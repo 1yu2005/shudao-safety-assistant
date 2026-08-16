@@ -5,7 +5,7 @@
   路由：/admin/kb（仅 admin）
 -->
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getKbDocuments,
@@ -36,6 +36,14 @@ const statusTypes: Record<string, string> = {
 }
 
 onMounted(load)
+
+// 离开页面时清理仍在进行的重建轮询，避免空转请求
+onUnmounted(() => {
+  if (rebuildTimer) {
+    clearInterval(rebuildTimer)
+    rebuildTimer = undefined
+  }
+})
 
 async function load() {
   loading.value = true
@@ -93,15 +101,22 @@ async function handleDelete(row: KnowledgeDocItem) {
   }
 }
 
+// 重建状态轮询定时器（需跨函数访问，便于 onUnmounted 清理）
+let rebuildTimer: number | undefined
+
 async function handleRebuild() {
   rebuilding.value = true
   try {
     await rebuildKbIndex()
     ElMessage.success('已触发全量重建')
     // 轮询刷新状态直到全部重建完成
-    const timer = setInterval(async () => {
+    if (rebuildTimer) clearInterval(rebuildTimer)
+    rebuildTimer = window.setInterval(async () => {
       await load()
-      if (items.value.every((i) => i.status !== 'pending')) clearInterval(timer)
+      if (items.value.every((i) => i.status !== 'pending')) {
+        clearInterval(rebuildTimer)
+        rebuildTimer = undefined
+      }
     }, 3000)
   } catch (e: any) {
     ElMessage.error('重建失败：' + e.message)

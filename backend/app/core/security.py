@@ -11,11 +11,13 @@ from app.core.config import settings
 # ---------- 密码上下文 ----------
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
+# ---------- 在线用户集合（Gauge 指标维护） ----------
+ONLINE_USERS_KEY = "jwt:online"  # SET<user_id>：登录/刷新时加入，登出时移除
+
 # ---------- 登出黑名单（F8） ----------
 # 统一按键命名 jwt:blacklist:{jti}，与登录时签发、登出时撤销一一对应。
 # 相比旧实现 blacklist:{完整token}（超长 key，且需在解码前才能构造），
 # jti 短小稳定，且黑名单校验只依赖 JWT 自身载荷，不依赖 Redis 里冗余存 token。
-ONLINE_USERS_KEY = "jwt:online"  # SET<user_id>：登录/刷新时加入，登出时移除
 
 
 def jwt_blacklist_key(jti: str) -> str:

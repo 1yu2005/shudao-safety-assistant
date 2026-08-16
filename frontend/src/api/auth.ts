@@ -18,7 +18,7 @@ export function changePassword(payload: { old_password: string; new_password: st
   return put<any>('/auth/me/password', payload)
 }
 
-// B2：忘记密码 → 申请重置令牌（返回 reset_link）
+// B2 忘记密码（步骤一）：通过用户名或邮箱申请一次性重置令牌，后端直接回传 reset_link
 export function forgotPassword(identifier: string) {
   return post<any>('/auth/forgot-password', { identifier })
 }

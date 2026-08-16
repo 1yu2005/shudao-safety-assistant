@@ -16,12 +16,6 @@ ROLE_ADMIN = "admin"
 ROLE_SAFETY_OFFICER = "safety_officer"
 ROLE_EMPLOYEE = "employee"
 
-# 全部合法角色（用于校验入参 / 前端下拉）
-ALL_ROLES = (ROLE_ADMIN, ROLE_SAFETY_OFFICER, ROLE_EMPLOYEE)
-
-# 隐患「派单/验收」等管理操作允许的角色（G2 遗留角色组，C3 后由 ROLE_PERMISSIONS 派生）
-HAZARD_MANAGE_ROLES = (ROLE_ADMIN, ROLE_SAFETY_OFFICER)
-
 # ---------- C3 角色-权限矩阵（action → 允许角色） ----------
 # 说明：action 命名 <资源>:<操作>，与既有代码的实际判断一一对应，
 # 禁止凭空臆造权限点。新增权限先加 action，再在各业务点引用。

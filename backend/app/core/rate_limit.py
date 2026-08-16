@@ -28,8 +28,7 @@ def _extract_user_id(request: Request) -> str | None:
     payload = decode_access_token(auth[7:])
     if not payload:
         return None
-    sub = payload.get("sub")
-    return sub if sub else None
+    return payload.get("sub") or None
 
 
 def rate_limiter(scope: str, max_requests: int):

@@ -42,7 +42,7 @@ class PPTTemplateService:
                 "id": template_id,
                 "name": template_info.get("name", template_id),
                 "description": template_info.get("description", ""),
-                "preview": template_path.exists()  # 是否有预览文件
+                "preview": template_path.exists()  # 母版 .pptx 文件是否存在
             })
         
         return templates

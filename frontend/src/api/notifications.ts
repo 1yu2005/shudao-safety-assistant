@@ -18,7 +18,8 @@ export function fetchNotifications(params: {
   page_size?: number
   unread_only?: boolean
 }) {
-  return get<any>('/notifications', { params })
+  // get() 已自动将第二个参数包装为 { params }，此处直接传 params 对象
+  return get<any>('/notifications', params)
 }
 
 // 未读数量（顶栏铃铛小红点）

@@ -111,9 +111,10 @@ class HazardStatsService:
         )
 
         # MySQL DATE_FORMAT 格式化串（week 用 ISO 年-周）
+        # %v 是周一作首日的 ISO 周号，对应年份必须用 %X；%x 是周日作首日，跨年时会错位一周
         fmt = {
             "day": "%Y-%m-%d",
-            "week": "%x-W%v",
+            "week": "%X-W%v",
             "month": "%Y-%m",
         }.get(granularity, "%Y-%m")
 

@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile
 from loguru import logger
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.database import async_session, get_db
 from app.core.deps import require_role
@@ -78,8 +79,10 @@ async def list_documents(
     count_stmt = select(func.count(KnowledgeDocument.id)).where(*filters)
     total = (await db.execute(count_stmt)).scalar() or 0
 
+    # selectinload 预加载 uploader 关系，避免异步上下文中懒加载触发 MissingGreenlet
     result = await db.execute(
         select(KnowledgeDocument)
+        .options(selectinload(KnowledgeDocument.uploader))
         .where(*filters)
         .order_by(KnowledgeDocument.id.desc())
         .offset((page - 1) * page_size)

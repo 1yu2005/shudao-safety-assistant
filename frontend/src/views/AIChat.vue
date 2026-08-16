@@ -15,6 +15,7 @@
 import { ref, nextTick, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { marked } from 'marked'
+import { Plus } from '@element-plus/icons-vue'
 import type { SessionItem, MessageItem } from '@/api/ai'
 import { getSessions, createSession, getMessages, sendFeedback } from '@/api/ai'
 import { sanitizeHtml } from '@/utils/sanitize'

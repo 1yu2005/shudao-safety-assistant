@@ -82,6 +82,7 @@ def _build_form_suggestion(detections: list[dict]) -> dict[str, str]:
     description = "；".join(
         f"{d.get('reason', '不规范操作')}（建议：{d.get('suggestion', '—')}）" for d in violations
     )
+    # 分类启发式：违规原因含“人”字按人的不安全行为归类，否则归为物的不安全状态（用户可在表单中修改）
     category = "human" if any("人" in (d.get("reason") or "") for d in violations) else "object"
     return {
         "title": title,

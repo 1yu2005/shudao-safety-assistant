@@ -788,7 +788,11 @@ class PPTGenerator:
             text_width = int(slide_width * 0.55)
 
         body_shape = self._get_body_placeholder(slide)
-        if not body_shape:
+        if body_shape:
+            # 已有正文占位符时收窄到文字侧区域，避免与另一侧配图重叠
+            body_shape.left = text_left
+            body_shape.width = text_width
+        else:
             body_shape = slide.shapes.add_textbox(
                 text_left, Inches(1.5), text_width, Inches(5.0)
             )

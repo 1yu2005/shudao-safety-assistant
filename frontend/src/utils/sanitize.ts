@@ -4,7 +4,7 @@
 // 但 v-html 会原样插入 HTML。此处对渲染结果做白名单净化：
 //   - 移除 <script>、<style>、iframe 等危险标签及其内容
 //   - 移除 on* 事件属性
-//   - 移除 javascript:/data: 危险链接协议
+//   - 移除 javascript:/vbscript: 等危险链接协议
 // 适用于任何需要 v-html 输出的场景（AI 对话、富文本展示等）。
 
 const DANGEROUS_TAGS = ['script', 'style', 'iframe', 'object', 'embed', 'form', 'link', 'meta']

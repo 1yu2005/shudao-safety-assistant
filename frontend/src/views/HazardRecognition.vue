@@ -87,6 +87,7 @@ import { detectHazard, type RecognitionResponse } from '@/api/recognition'
 
 const router = useRouter()
 
+// 识别进行中标志（控制上传禁用与 loading 展示）
 const recognizing = ref(false)
 const result = ref<RecognitionResponse | null>(null)
 const activeTab = ref('annotated')

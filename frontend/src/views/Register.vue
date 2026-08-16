@@ -3,7 +3,7 @@
   要点：
     - 表单字段与后端 RegisterRequest 对齐（real_name 必填，department/phone/email 选填）
     - 确认密码二次校验（自定义 validator）；loading 防止重复提交
-    - 成功后后端注册即登录，store 自动跳转首页；失败保留表单内容便于修改 -->
+    - 成功后按是否返回 token 决定跳转（注册即登录 / 等待审批）；失败保留表单内容便于修改 -->
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'

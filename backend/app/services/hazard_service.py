@@ -356,7 +356,7 @@ class HazardService:
 
         await self._commit_with_lock()
 
-        # 6. 返回派单结果
+        # 7. 返回派单结果
         return HazardAssignResponse(
             hazard_id=hazard_id,
             assignee_id=data.assignee_id,
