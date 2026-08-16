@@ -16,10 +16,17 @@ from loguru import logger
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
+from app.core.log_masking import mask_sensitive_fields
 from app.core.response import BizException
 
 # ---------- 日志配置 ----------
+# H1：日志输出前统一脱敏（location/phone/email 等敏感字段），不出现明文
+def _mask_log_record(record) -> None:
+    record["message"] = mask_sensitive_fields(record["message"])
+
+
 logger.remove()
+logger.configure(patcher=_mask_log_record)
 logger.add(
     sys.stdout,
     colorize=True,

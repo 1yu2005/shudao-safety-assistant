@@ -63,21 +63,48 @@ async def register(
 @router.post("/login")
 async def login(
     req: LoginRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    # 1. 查用户
+    """登录。D1：连续失败达到阈值后按「用户名+IP」临时锁定，防暴力破解。"""
+    redis = get_redis()
+    ip = request.client.host if request.client else "unknown"
+    fail_key = f"login_fail:{req.username}:{ip}"
+
+    # 1. 锁定检查：达到阈值直接拒绝（在查库前执行，减少无效 DB 查询）
+    fail_count = await redis.get(fail_key)
+    if fail_count is not None and int(fail_count) >= settings.LOGIN_FAIL_MAX_ATTEMPTS:
+        ttl = await redis.ttl(fail_key)
+        # 剩余分钟向上取整（如 900s→15 分钟），避免精确整分钟时多报 1 分钟
+        remain_minutes = max(1, (ttl + 59) // 60) if ttl > 0 else 1
+        raise BizException(
+            code=1006,
+            message=f"账号暂时锁定，请 {remain_minutes} 分钟后重试",
+            http_status=429,
+        )
+
+    # 2. 查用户
     result = await db.execute(select(User).where(User.username == req.username))
     user = result.scalar_one_or_none()
 
-    # 2. 校验密码（用户不存在与密码错误返回相同错误，防止枚举攻击）
+    # 3. 校验密码（用户不存在与密码错误返回相同错误，防止枚举攻击）
     if user is None or not verify_password(req.password, user.password_hash):
+        # 失败计数 +1（滑动窗口重置 TTL）；用户名不存在同样计数，
+        # 但 key 按 username 隔离，避免攻击者构造不存在用户名锁定真实账号
+        pipe = redis.pipeline()
+        pipe.incr(fail_key)
+        pipe.expire(fail_key, settings.LOGIN_LOCK_SECONDS)
+        await pipe.execute()
         raise BizException(code=1002, message="用户名或密码错误", http_status=401)
 
-    # 3. 检查账号是否被禁用
+    # 4. 检查账号是否被禁用
     if not user.is_active:
         raise BizException(code=1003, message="账号已被禁用", http_status=403)
 
-    # 4. 签发 Token
+    # 5. 登录成功：清零失败计数，避免历史失败误锁
+    await redis.delete(fail_key)
+
+    # 6. 签发 Token
     access_token = create_access_token(user.id)
 
     return success_response(

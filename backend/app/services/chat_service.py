@@ -30,6 +30,10 @@ SYSTEM_PROMPT = """你是「蜀道安全助手」，一名安全生产领域的�
 # ---------- 多轮上下文压缩 ----------
 MAX_CONTEXT_TURNS = 5   # 仅保留最近 5 轮对话
 
+# ---------- AI 回答免责声明（H3） ----------
+# 每个 AI 回答末尾附带，并随回答原文一并落库（可追溯）。
+DISCLAIMER = "\n\n---\n> *AI 回答仅供参考，不能替代专业安全咨询。*"
+
 
 def build_messages(history: list[dict], user_query: str,
                    retrieved_docs: list[dict]) -> list[dict]:

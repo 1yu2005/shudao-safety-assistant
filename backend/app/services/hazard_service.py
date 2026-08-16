@@ -7,7 +7,7 @@
 - 状态机校验：非法状态转换抛 4001，非责任人操作抛 4003
 - 分页查询、时间线构建、统计分析
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from sqlalchemy import select, func, desc, asc, and_, or_
@@ -296,7 +296,14 @@ class HazardService:
         if assignee.role != "safety_officer":
             raise BizException(code=1003, message="责任人必须是安全员角色", http_status=403)
 
-        # 4. 创建 HazardAssignment
+        # 4. deadline 上界校验（E11，PRD：截止时间不晚于创建时间 + 30 天）
+        if data.deadline.replace(tzinfo=None) > (hazard.created_at + timedelta(days=30)):
+            raise BizException(
+                code=1001,
+                message="截止时间不能超过隐患创建时间 30 天，请重新设置",
+            )
+
+        # 5. 创建 HazardAssignment
         assignment = HazardAssignment(
             hazard_id=hazard_id,
             assigner_id=operator_id,
@@ -393,7 +400,14 @@ class HazardService:
         user_result = await self.db.execute(select(User).where(User.id == operator_id))
         reviewer = user_result.scalar_one()
 
-        # 4. 创建验收记录
+        # 4. 兜底校验（E12）：绕过 schema 的调用方，驳回必须有驳回原因
+        if data.result == "rejected" and not (data.comment or "").strip():
+            raise BizException(
+                code=1001,
+                message="驳回时必须填写驳回原因，便于整改人了解问题",
+            )
+
+        # 5. 创建验收记录
         review = HazardReview(
             hazard_id=hazard_id,
             reviewer_id=operator_id,
@@ -402,7 +416,7 @@ class HazardService:
         )
         self.db.add(review)
 
-        # 5. 更新隐患状态
+        # 6. 更新隐患状态
         if data.result == "approved":
             hazard.status = "closed"
         else:  # rejected
@@ -411,7 +425,7 @@ class HazardService:
         await self.db.commit()
         await self.db.refresh(review)  # 回填 id / reviewed_at
 
-        # 6. 返回验收结果
+        # 7. 返回验收结果
         return ReviewResponse.model_validate({
             "id": review.id,
             "result": review.result,

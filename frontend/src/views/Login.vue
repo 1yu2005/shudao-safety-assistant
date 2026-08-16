@@ -104,6 +104,10 @@ async function handleLogin() {
           </el-button>
         </el-form-item>
       </el-form>
+      <div class="login-footer">
+        <span class="login-tip">没有账号？</span>
+        <el-link type="primary" @click="$router.push('/register')">立即注册</el-link>
+      </div>
     </el-card>
   </div>
 </template>
@@ -139,5 +143,14 @@ async function handleLogin() {
 }
 .login-btn {
   width: 100%;
+}
+.login-footer {
+  text-align: center;
+  margin-top: 8px;
+}
+.login-tip {
+  color: #909399;
+  font-size: 14px;
+  margin-right: 4px;
 }
 </style>

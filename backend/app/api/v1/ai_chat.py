@@ -27,7 +27,7 @@ from app.models.user import User
 from app.models.chat import ChatSession, ChatMessage
 from app.schemas.chat import ChatMessageIn, FeedbackIn
 from app.rag.retriever import retriever
-from app.services.chat_service import stream_chat, build_messages
+from app.services.chat_service import stream_chat, build_messages, DISCLAIMER
 
 router = APIRouter(prefix="/ai", tags=["AI对话"])
 
@@ -75,11 +75,14 @@ async def chat(session_id: int, body: ChatMessageIn, db: AsyncSession = Depends(
                 collected.append(token)
                 yield _sse("token", {"content": token})
 
-            # 3. 落库 assistant 消息，携带来源
+            # 3. 流式结束后追加免责声明（H3），前端可见、随原文一并追溯
             full_answer = "".join(collected)
+            yield _sse("token", {"content": DISCLAIMER})
+
+            # 4. 落库 assistant 消息，携带来源与免责声明
             sources = [d.get("metadata", {}) for d in retrieved]
             asst_msg = ChatMessage(session_id=session.id, role="assistant",
-                                   content=full_answer, sources=sources)
+                                   content=full_answer + DISCLAIMER, sources=sources)
             db.add(asst_msg)
             await db.commit()
             await db.refresh(asst_msg)

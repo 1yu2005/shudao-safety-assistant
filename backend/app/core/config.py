@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"  # JWT 签名算法
     JWT_EXPIRE_HOURS: int = 24  # Token 有效期（小时），登录响应中的 expires_in 由它计算
 
+    # ---------- 登录安全（D1 防暴力破解） ----------
+    LOGIN_FAIL_MAX_ATTEMPTS: int = 5  # 登录失败次数阈值，达到后临时锁定
+    LOGIN_LOCK_SECONDS: int = 900  # 锁定窗口时长（秒），默认 15 分钟
+
     # ---------- LLM ----------
     DASHSCOPE_API_KEY: str = ""  # 通义千问 qwen-plus API Key（主模型）
     DASHSCOPE_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"  # 通义千问 API 端点

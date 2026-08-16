@@ -12,7 +12,7 @@ from enum import Enum
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class HazardLevel(str, Enum):
@@ -88,7 +88,7 @@ class RectificationSubmitRequest(BaseModel):
 class ReviewSubmitRequest(BaseModel):
     """验收请求 Schema。"""
     result: str = Field(..., description="验收结果：approved / rejected")
-    comment: Optional[str] = Field(None, description="审核意见（驳回时建议填写）")
+    comment: Optional[str] = Field(None, description="审核意见（驳回时必填）")
 
     @field_validator("result")
     @classmethod
@@ -101,6 +101,15 @@ class ReviewSubmitRequest(BaseModel):
     @classmethod
     def comment_strip(cls, v: Optional[str]) -> Optional[str]:
         return v.strip() if v else v
+
+    @model_validator(mode="after")
+    def _reject_requires_comment(self) -> "ReviewSubmitRequest":
+        """E12：驳回时必须填写原因，便于整改人了解驳回理由（422）。"""
+        if self.result == "rejected" and not self.comment:
+            raise ValueError("驳回时必须填写驳回原因")
+        if self.comment and len(self.comment) < 2:
+            raise ValueError("驳回原因至少 2 个字符")
+        return self
 
 
 class HazardListQuery(BaseModel):

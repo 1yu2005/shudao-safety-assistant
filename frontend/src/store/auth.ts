@@ -39,6 +39,23 @@ export const useAuthStore = defineStore('auth', () => {
     router.push(redirect || '/')
   }
 
+  // 注册（B1）：后端注册即登录，成功后复用登录的落库与跳转逻辑
+  async function register(payload: {
+    username: string
+    password: string
+    real_name: string
+    department?: string
+    phone?: string
+    email?: string
+  }) {
+    const res = await post<any>('/auth/register', payload)
+    token.value = res.data.access_token
+    userInfo.value = res.data.user
+    localStorage.setItem('token', token.value)
+    localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
+    router.push('/')
+  }
+
   // 退出登录：先通知后端将 Token 加入黑名单，finally 保证本地状态必被清理
   async function logout() {
     try {
@@ -59,5 +76,5 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
   }
 
-  return { token, userInfo, isLoggedIn, login, logout, fetchUserInfo }
+  return { token, userInfo, isLoggedIn, login, register, logout, fetchUserInfo }
 })

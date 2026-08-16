@@ -392,6 +392,11 @@ onMounted(() => {
         </button>
       </div>
 
+      <!-- 免责声明（H3）：AI 回答仅供参考，不替代专业安全咨询 -->
+      <div class="disclaimer-bar">
+        AI 回答仅供参考，不能替代专业安全咨询
+      </div>
+
       <!-- 输入区 -->
       <div class="input-area">
         <el-input
@@ -742,6 +747,16 @@ onMounted(() => {
   color: #999;
   margin-left: 8px;
   line-height: 1.5;
+}
+
+/* 免责声明条（H3） */
+.disclaimer-bar {
+  padding: 6px 24px;
+  font-size: 12px;
+  color: #b18904;
+  background: #fdf6ec;
+  border-top: 1px solid #faecd8;
+  text-align: center;
 }
 
 /* 快捷提问条 */
