@@ -25,8 +25,13 @@ from app.core.config import settings
 from app.services.hazard_detector import detect as yolo_detect
 from app.services.vision_client import analyze_region
 
-# 中文字体候选（Windows 优先，缺失时降级英文）
-_FONT_CANDIDATES = [
+# 中文字体候选（G1：优先使用配置的 FONT_PATH，缺省时回退内置 Windows 候选链）
+_FONT_CANDIDATES: list[str] = []
+if settings.FONT_PATH:
+    # 配置目录下尝试常见中文字体文件名（Linux Docker 环境部署时配置 FONT_PATH）
+    for _name in ("msyh.ttc", "simhei.ttf", "NotoSansCJK-Regular.ttc", "wqy-microhei.ttc"):
+        _FONT_CANDIDATES.append(os.path.join(settings.FONT_PATH, _name))
+_FONT_CANDIDATES += [
     "C:/Windows/Fonts/msyh.ttc",
     "C:/Windows/Fonts/simhei.ttf",
     "C:/Windows/Fonts/simsun.ttc",

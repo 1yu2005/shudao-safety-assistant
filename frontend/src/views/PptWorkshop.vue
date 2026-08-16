@@ -182,21 +182,8 @@
           
           <div class="generating-tips">
             <el-alert 
-              v-if="generationProgress === 0" 
-              title="正在生成大纲..." 
+              :title="generationDetail || defaultDetailText"
               type="info" 
-              :closable="false"
-            />
-            <el-alert 
-              v-else-if="generationProgress < 100" 
-              title="正在逐页生成内容..." 
-              type="warning" 
-              :closable="false"
-            />
-            <el-alert 
-              v-else 
-              title="生成完成！" 
-              type="success" 
               :closable="false"
             />
           </div>
@@ -271,7 +258,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Document } from '@element-plus/icons-vue'
 import {
@@ -308,6 +295,12 @@ const generating = ref(false)
 const updating = ref(false)
 const generationProgress = ref(0)
 const generationStatus = ref('')
+// E6：进度明细文案（后端 status 接口 detail 字段），未返回时用兜底文案
+const generationDetail = ref('')
+const defaultDetailText = computed(() =>
+  generationProgress.value === 0 ? '正在生成大纲...'
+    : generationProgress.value < 100 ? '正在逐页生成内容...' : '生成完成！'
+)
 const showPreview = ref(false)
 const statusPolling = ref<any>(null)
 
@@ -448,11 +441,13 @@ const startStatusPolling = () => {
       }
       
       const response = await getGenerateStatus(currentProject.value.id)
-      // 拦截器已解包，response.data 即 {project_id, status, progress, file_path, created_at}
+      // 拦截器已解包，response.data 即 {project_id, status, progress, detail, file_path, created_at}
       const data = response.data
-      
+
       generationProgress.value = data.progress
       generationStatus.value = data.status
+      // E6：进度明细（后端返回阶段描述，如「正在生成第 3/8 页内容」）
+      generationDetail.value = data.detail || ''
       
       if (data.status === 'completed') {
         currentProject.value.status = 'completed'

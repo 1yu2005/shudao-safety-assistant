@@ -15,9 +15,14 @@ class Settings(BaseSettings):
 
     # ---------- 应用基础 ----------
     APP_NAME: str = "蜀道安全助手"  # 应用名称（Swagger 标题等展示用）
+    APP_VERSION: str = "0.1.0"  # 应用版本（Swagger / 健康检查返回）
     DEBUG: bool = True  # 调试模式：开启时打印 SQL 日志
     LOG_LEVEL: str = "INFO"
-    CORS_ORIGINS: str = "*"  # 允许的跨域来源，逗号分隔；生产环境改为具体前端域名
+    # CORS 允许来源（D7 生产限制）：逗号分隔的域名白名单。
+    # 开发默认 localhost:5173（Vite）；生产环境通过 .env / docker-compose 覆盖为真实前端域名。
+    # 注意：后端使用 Bearer Token 而非 Cookie，allow_credentials 恒为 False，
+    # 白名单需显式列出可信前端域名，生产环境切勿使用 "*"。
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # ---------- 数据库 ----------
     DATABASE_URL: str = ""  # 异步连接串（asyncmy 驱动），格式 mysql+asyncmy://user:pwd@host:port/db?charset=utf8mb4
@@ -58,6 +63,10 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL_PATH: str = ""  # BGE 向量模型本地路径（Day 4 加载）
     RERANKER_MODEL_PATH: str = ""  # BGE 重排模型本地路径（Day 4 加载）
 
+    # ---------- RAG（F1 检索降级） ----------
+    RAG_FALLBACK_ENABLED: bool = True  # RAG 检索失败时是否降级为基础问答（纯 LLM，不抛 500）
+    RAG_TOP_K: int = 5  # RAG 检索召回片段数（top_k）
+
     # ---------- 文件上传 ----------
     UPLOAD_DIR: str = "uploads"  # 隐患图片上传目录（相对项目根目录）
     MAX_UPLOAD_SIZE_MB: int = 10  # 单文件上传大小上限（MB），API 文档约定单张≤10MB
@@ -65,6 +74,22 @@ class Settings(BaseSettings):
     # ---------- PPT ----------
     PPT_OUTPUT_DIR: str = "output/ppt"  # 生成的 PPT 输出目录（Day 5 使用）
     PPT_TEMPLATE_DIR: str = "templates/ppt"  # PPT 模板 .pptx 存放目录（Day 5 使用）
+    PPT_BATCH_SIZE: int = 3  # PPT 逐页内容生成并发批次（G1：原 ppt.py 硬编码 batch_size=3）
+
+    # ---------- PPT 渲染样式（G1 配置外置） ----------
+    FONT_NAME: str = "微软雅黑"  # PPT 中英文渲染字体（latin/ea/cs 三处均设置）
+    TITLE_FONT_SIZE: int = 32  # PPT 标题字号（pt），契约：32pt
+    BODY_FONT_SIZE: int = 18  # PPT 正文字号（pt），契约：18pt
+    MIN_FONT_SIZE: int = 10  # PPT 溢出缩减字号下限（pt）
+    BRAND_BAR_WIDTH: float = 0.15  # 封面页左侧品牌条宽度（英寸）
+    MAX_LINES_PER_SLIDE: int = 10  # PPT 正文占位符最大行数，超出缩减字号/截断
+    MAX_TRUNCATE_LENGTH: int = 18  # 文本溢出截断长度（字符），超出加省略号
+    COVER_IMAGE_POLL_INTERVAL: int = 2  # 封面图生成任务轮询间隔（秒）
+
+    # ---------- 识别标注字体（G1 跨平台） ----------
+    # 隐患识别标注用中文字体目录；Docker/Linux 部署时配置 Linux 字体路径，
+    # 缺省时回退到内置 Windows 字体候选链（仅本机开发有效）。
+    FONT_PATH: str = ""  # 中文字体目录（如 /usr/share/fonts/truetype/msyh 或 C:/Windows/Fonts）
 
 
 settings = Settings()

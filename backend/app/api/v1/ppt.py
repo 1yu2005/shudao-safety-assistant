@@ -17,6 +17,7 @@ from loguru import logger
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import async_session, get_db
 from app.core.deps import get_current_user
 from app.core.response import BizException, success_response
@@ -41,7 +42,8 @@ ppt_service = PPTService()
 ppt_generator = PPTGenerator()
 
 # ---------- 后台生成进度缓存（进程内有效） ----------
-_progress_cache: dict[int, int] = {}
+# E6：结构升级为 {progress: 0-100, detail: 阶段描述}，供前端轮询展示明细
+_progress_cache: dict[int, dict] = {}
 # 持有后台任务引用，防止被 GC 回收导致任务中断
 _bg_tasks: Set[asyncio.Task] = set()
 
@@ -166,15 +168,21 @@ async def _generate_ppt_async(project_id: int, user_id: int, outline: dict, temp
     try:
         slides = outline.get("slides", [])
         total = max(len(slides), 1)
-        _progress_cache[project_id] = 0
+        _progress_cache[project_id] = {"progress": 0, "detail": "正在生成幻灯片内容"}
 
-        # 1. 逐页生成详细内容（3 页一组并发，gather 保持返回顺序与 slides 一致）
-        generated = await ppt_service.generate_all_slide_contents(outline, batch_size=3)
+        # 1. 逐页生成详细内容（PPT_BATCH_SIZE 页一组并发，gather 保持返回顺序与 slides 一致）
+        generated = await ppt_service.generate_all_slide_contents(
+            outline, batch_size=settings.PPT_BATCH_SIZE
+        )
         for idx, content in enumerate(generated):
             slides[idx]["content"] = content
-            _progress_cache[project_id] = int((idx + 1) / total * 100)
+            _progress_cache[project_id] = {
+                "progress": int((idx + 1) / total * 85),
+                "detail": f"正在生成第 {idx + 1}/{total} 页内容",
+            }
 
         # 2. python-pptx 渲染（同步且耗时短，直接调用可接受）
+        _progress_cache[project_id] = {"progress": 90, "detail": "正在渲染幻灯片样式"}
         file_path = ppt_generator.generate_ppt(
             project_id=project_id, user_id=user_id, outline=outline, template_id=template
         )
@@ -198,6 +206,8 @@ async def _generate_ppt_async(project_id: int, user_id: int, outline: dict, temp
                 project.status = "failed"
                 await db.commit()
     finally:
+        # 进度缓存仅服务于生成中（generating）的轮询；终态 completed/failed
+        # 由 status 端点直接读 DB 返回，故此处清理缓存，避免进程内 dict 无限增长。
         _progress_cache.pop(project_id, None)
 
 
@@ -208,17 +218,27 @@ async def get_generation_status(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """返回 {project_id, status, progress, file_path, created_at}"""
+    """返回 {project_id, status, progress, detail, file_path, created_at}"""
     project = await _get_owned_project(project_id, current_user.id, db)
 
-    # 进度：completed=100，其余取内存缓存（后台任务按已生成页数更新）
-    progress = 100 if project.status == "completed" else _progress_cache.get(project_id, 0)
+    # E6：进度明细——completed/failed 为终态，返回固定可行动文案；
+    # 生成中（generating）从内存缓存读取后台任务写入的 {progress, detail}。
+    # 失败详情已在后台任务 finally 中清理，此处不暴露内部错误细节（D8）。
+    if project.status == "completed":
+        progress, detail = 100, "生成完成"
+    elif project.status == "failed":
+        progress, detail = 100, "生成失败，请点击重试"
+    else:
+        cached = _progress_cache.get(project_id, {})
+        progress = cached.get("progress", 0)
+        detail = cached.get("detail", "正在准备生成")
 
     return success_response(
         data={
             "project_id": project.id,
             "status": project.status,
             "progress": progress,
+            "detail": detail,
             "file_path": project.file_path,
             "created_at": project.created_at,
         }

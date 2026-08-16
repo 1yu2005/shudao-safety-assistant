@@ -29,9 +29,11 @@ from app.services.ppt_template_service import PPTTemplateService
 
 # ---------- 渲染配色（5.4 起改由模板配置 color_palette 驱动，FALLBACK_PALETTE 为回退色板） ----------
 COLOR_PAGE = RGBColor(0x99, 0x99, 0x99)    # 页码灰（页码独立于主题配色）
-FONT_NAME = "微软雅黑"
-
-# 回退色板：模板未配置 color_palette 时使用（值不带 "#"，与 RGBColor.from_string 兼容）
+# 字体与字号（G1 外置到 config.py，可通过 .env 覆盖；FONT_NAME 中英文均生效）
+FONT_NAME = settings.FONT_NAME
+MIN_FONT_SIZE = settings.MIN_FONT_SIZE        # 溢出缩减字号的下限
+TITLE_FONT_SIZE = settings.TITLE_FONT_SIZE    # 标题字号（契约：32pt）
+BODY_FONT_SIZE = settings.BODY_FONT_SIZE      # 正文字号（契约：18pt）
 FALLBACK_PALETTE = {
     "primary": "1A3C6E",      # 主色：标题、重点色块
     "secondary": "2B5A9F",    # 辅色：小标题、副文字
@@ -51,10 +53,6 @@ _LAYOUT_FALLBACK = {
     "profile": "two_content",
     "comparison": "two_content",
 }
-
-MIN_FONT_SIZE = 10        # 溢出缩减字号的下限
-TITLE_FONT_SIZE = 32      # 标题字号（契约：32pt）
-BODY_FONT_SIZE = 18       # 正文字号（契约：18pt）
 
 # 表格占位符索引（母版 Layout 1/3 的 sldNum，见 5.8 页码修正）
 _PAGE_NUMBER_PH_IDX = 12
@@ -132,7 +130,7 @@ def _generate_cover_image(prompt: str, out_png: str, timeout: int = 120) -> str:
                 break
             if task_status in ("FAILED", "CANCELED", "INVALID_ARGS"):
                 raise RuntimeError(f"文生图任务失败: {task_status}")
-            time.sleep(2)
+            time.sleep(settings.COVER_IMAGE_POLL_INTERVAL)  # 轮询间隔（G1 可配置，默认 2s）
         if image_url is None:
             raise RuntimeError(f"文生图超时（{timeout}秒）")
 
@@ -548,11 +546,11 @@ class PPTGenerator:
         block.fill.fore_color.rgb = self._color(palette, "accent")
         block.line.fill.background()
 
-        # 左侧品牌条（primary 颜色，竖条）
+        # 左侧品牌条（primary 颜色，竖条，宽度 G1 可配置）
         brand_bar = slide.shapes.add_shape(
             MSO_SHAPE.RECTANGLE,
             Inches(0), Inches(0),
-            Inches(0.15), slide_height
+            Inches(settings.BRAND_BAR_WIDTH), slide_height
         )
         brand_bar.fill.solid()
         brand_bar.fill.fore_color.rgb = self._color(palette, "primary")
@@ -1120,8 +1118,8 @@ class PPTGenerator:
         tf.clear()
         first_p = tf.paragraphs[0]
 
-        # 估算最大可容纳行数（按 18pt 每行约 0.32 英寸，内容占位符高约 4.5 英寸）
-        max_lines = 10
+        # 估算最大可容纳行数（行高/占位符高度由配置控制，默认 10 行）
+        max_lines = settings.MAX_LINES_PER_SLIDE
         overflow = len(lines) > max_lines
         if overflow:
             logger.warning("内容可能溢出页面（{} 行 > {} 行上限），已缩减字号/截断: {}", len(lines), max_lines, shape.name)
@@ -1134,9 +1132,9 @@ class PPTGenerator:
         for i, line in enumerate(shown):
             p = first_p if i == 0 else tf.add_paragraph()
             text = line
-            # 仍溢出 → 最后一行截断 + 省略号
+            # 仍溢出 → 最后一行截断 + 省略号（截断长度 G1 可配置）
             if i == len(shown) - 1 and overflow:
-                text = text[:18] + "…"
+                text = text[: settings.MAX_TRUNCATE_LENGTH] + "…"
             p.text = text
             self._apply_paragraph(p, font_size, bold, color)
 

@@ -53,18 +53,22 @@ logger.add(
 def create_app() -> FastAPI:
     app = FastAPI(
         title="蜀道安全助手 API",
-        version="0.1.0",
+        version=settings.APP_VERSION,
         docs_url="/docs",
         redoc_url="/redoc",
     )
 
-    # CORS 中间件
+    # CORS 中间件（D7 生产限制）：
+    # - 来源白名单从 settings.CORS_ORIGINS 读取（逗号分隔），不硬编码 "*"
+    # - 后端使用 Bearer Token 鉴权（非 Cookie），allow_credentials 恒为 False，
+    #   避免 "*" + credentials 的非法组合，也无需处理预检携带凭据
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS.split(","),
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["Content-Disposition"],
     )
 
     # ---------- 全局异常处理 ----------
@@ -77,25 +81,30 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        # 只回传字段定位与错误类型/原因，剥离 input 值（避免泄露用户输入内容，D8）
+        errors = [
+            {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")}
+            for e in exc.errors()
+        ]
         return JSONResponse(
             status_code=400,
-            content={"code": 1001, "message": "参数校验错误", "data": exc.errors()},
+            content={"code": 1001, "message": "参数校验错误，请检查输入项", "data": errors},
         )
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-        # 根据 HTTP 状态码映射业务码与提示语
+        # 根据 HTTP 状态码映射业务码与可行动提示（D8）
         http_code_map = {
             404: 2001,  # 资源不存在
             405: 1001,  # 方法不允许 → 归入参数类错误
             422: 1001,  # Pydantic 校验失败 → 参数校验错误
         }
         message_map = {
-            404: "资源不存在",
-            405: "方法不允许",
+            404: "您访问的内容不存在或已被删除，请刷新后重试",
+            405: "请求方法不被支持，请检查操作方式",
         }
         biz_code = http_code_map.get(exc.status_code, 5000)
-        # 404/405 使用友好中文提示，422 保留 Pydantic 校验详情
+        # 404/405 使用可行动中文提示，422 保留 Pydantic 校验详情
         message = message_map.get(exc.status_code, str(exc.detail))
         return JSONResponse(
             status_code=exc.status_code,
@@ -105,15 +114,35 @@ def create_app() -> FastAPI:
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
         logger.exception("Unhandled exception")
+        # 500 不向用户暴露堆栈或内部细节（D8）
         return JSONResponse(
             status_code=500,
-            content={"code": 5000, "message": "服务器内部错误", "data": None},
+            content={"code": 5000, "message": "服务暂时不可用，请稍后重试或联系管理员", "data": None},
         )
 
-    # ---------- 健康检查 ----------
-    @app.get("/api/v1/health")
-    async def health_check():
-        return {"status": "ok", "version": "0.1.0"}
+    # ---------- 健康检查（F1，已迁移至独立路由） ----------
+    # 由 app.include_router(health.router, prefix="/api/v1") 注册，
+    # 探活明细见 api/v1/health.py
+
+    # ---------- 启动打印生效配置（G1，敏感字段脱敏） ----------
+    def _log_effective_config() -> None:
+        """打印生效配置，密钥/密码等敏感字段脱敏，便于部署排障。
+
+        脱敏规则：
+        - 字段名含 SECRET/PASSWORD/API_KEY/TOKEN → 视为敏感；
+        - DATABASE_URL / REDIS_URL 连接串内嵌凭据 → 单独脱敏；
+        - 空值不打印 ***（避免误导排障）。
+        """
+        sensitive_keywords = ("SECRET", "PASSWORD", "API_KEY", "TOKEN")
+        credential_urls = {"DATABASE_URL", "DATABASE_URL_SYNC", "REDIS_URL"}
+        for key, value in settings.model_dump().items():
+            if value and (
+                any(k in key for k in sensitive_keywords) or key in credential_urls
+            ):
+                value = "***"
+            logger.info("配置生效：{}={}", key, value)
+
+    _log_effective_config()
 
     # ---------- 静态文件挂载（上传图片访问） ----------
     from fastapi.staticfiles import StaticFiles
@@ -127,7 +156,8 @@ def create_app() -> FastAPI:
     )
 
     # ---------- 路由注册 ----------
-    from app.api.v1 import auth, upload, hazards, users, recognition, ai_session, ai_chat, ppt, hazard_stats, admin
+    from app.api.v1 import auth, upload, hazards, users, recognition, ai_session, ai_chat, ppt, hazard_stats, admin, health
+    app.include_router(health.router, prefix="/api/v1", tags=["健康检查"])
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["认证"])
     app.include_router(upload.router, prefix="/api/v1/upload", tags=["文件上传"])
     # 统计路由必须先于 hazards 注册：hazards 含动态段 /{hazard_id}，后注册者匹配靠前，

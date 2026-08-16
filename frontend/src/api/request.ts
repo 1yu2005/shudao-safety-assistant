@@ -50,10 +50,12 @@ request.interceptors.response.use(
   (error) => {
     const status = error.response?.status
     const url = error.config?.url || ''
+    // D8：优先使用后端返回的可行动 message；无响应体时按状态码兜底
+    const backendMessage = error.response?.data?.message as string | undefined
     if (status === 401 && url.includes('/auth/login')) {
       // 登录接口 401 = 用户名或密码错误，交由调用方（Login.vue）展示
       return Promise.reject(
-        new Error(error.response?.data?.message || '用户名或密码错误'),
+        new Error(backendMessage || '用户名或密码错误'),
       )
     }
     if (status === 401) {
@@ -63,7 +65,20 @@ request.interceptors.response.use(
       ElMessage.error('登录已过期，请重新登录')
       window.location.href = '/login'
     } else {
-      ElMessage.error(error.message || '网络错误，请检查后端服务')
+      // 有后端消息（如 D1 账号锁定 429、业务码非 0 的 HTTP 错误）→ 直接展示
+      if (backendMessage) {
+        ElMessage.error(backendMessage)
+        return Promise.reject(new Error(backendMessage))
+      }
+      // 无后端响应：按状态码给出可行动提示，避免暴露英文技术文案
+      const fallback: Record<number, string> = {
+        429: '操作过于频繁，请稍后再试',
+        500: '服务暂时不可用，请稍后重试或联系管理员',
+        502: '服务暂时不可用，请稍后重试',
+        503: '服务维护中，请稍后再试',
+        504: '服务响应超时，请稍后重试',
+      }
+      ElMessage.error(fallback[status] || '网络异常，请检查网络连接后重试')
     }
     return Promise.reject(error)
   },

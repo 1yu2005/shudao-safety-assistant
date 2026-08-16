@@ -16,10 +16,12 @@ SSE 协议：
 import json
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
+from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.response import success_response, BizException
@@ -56,7 +58,15 @@ async def chat(session_id: int, body: ChatMessageIn, db: AsyncSession = Depends(
     history = [{"role": m.role, "content": m.content} for m in session.messages]
 
     # 检索：从知识库召回相关片段（重活在进入流式前完成，避免阻塞事件循环）
-    retrieved = retriever.retrieve(user_content, top_k=5)
+    # F1：检索失败不阻断对话——降级为基础问答（纯 LLM），sources 为空供前端提示
+    retrieved = []
+    if settings.RAG_FALLBACK_ENABLED:
+        try:
+            retrieved = retriever.retrieve(user_content, top_k=settings.RAG_TOP_K)
+        except Exception as e:
+            logger.warning("RAG 检索失败，降级为基础问答: {}", e)
+    else:
+        logger.warning("RAG 检索已按配置禁用（RAG_FALLBACK_ENABLED=False）")
 
     # 组装 messages（System + 历史 + 资料）
     messages = build_messages(history, user_content, retrieved)
@@ -89,7 +99,9 @@ async def chat(session_id: int, body: ChatMessageIn, db: AsyncSession = Depends(
 
             yield _sse("done", {"message_id": asst_msg.id, "sources": sources})
         except Exception as e:
-            yield _sse("error", {"message": str(e)})
+            # D8：SSE error 事件只下发可行动提示，不泄露内部错误细节（日志保留完整堆栈）
+            logger.exception("AI 对话流式生成失败 session_id={}", session.id)
+            yield _sse("error", {"message": "AI 服务暂时不可用，请稍后重试"})
 
     return StreamingResponse(generate(), media_type="text/event-stream")
 
