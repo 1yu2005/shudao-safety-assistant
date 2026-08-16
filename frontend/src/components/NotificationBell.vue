@@ -4,7 +4,8 @@
 -->
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { fetchNotifications, fetchUnreadCount, markRead, markAllRead } from '@/api/notifications'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { fetchNotifications, fetchUnreadCount, markRead, markAllRead, deleteNotification, deleteAllNotifications } from '@/api/notifications'
 import type { NotificationItem } from '@/api/notifications'
 
 const unreadCount = ref(0)
@@ -54,6 +55,33 @@ async function handleReadAll() {
   }
 }
 
+async function handleDelete(n: NotificationItem) {
+  try {
+    await deleteNotification(n.id)
+    const idx = notifications.value.findIndex((x) => x.id === n.id)
+    if (idx >= 0) notifications.value.splice(idx, 1)
+    if (!n.is_read) unreadCount.value = Math.max(0, unreadCount.value - 1)
+  } catch {
+    ElMessage.error('删除失败')
+  }
+}
+
+async function handleDeleteAll() {
+  try {
+    await ElMessageBox.confirm('确定清空全部通知？', '提示', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+    await deleteAllNotifications()
+    notifications.value = []
+    unreadCount.value = 0
+    ElMessage.success('已清空')
+  } catch {
+    // 用户取消
+  }
+}
+
 // 每 60s 轮询未读数（新增通知及时呈现）
 onMounted(() => {
   loadUnread()
@@ -83,19 +111,29 @@ onBeforeUnmount(() => {
     <div class="notify-panel">
       <div class="notify-header">
         <span>消息通知</span>
-        <el-link v-if="unreadCount > 0" type="primary" @click="handleReadAll">
-          全部已读
-        </el-link>
+        <span class="notify-actions">
+          <el-link v-if="unreadCount > 0" type="primary" @click="handleReadAll">
+            全部已读
+          </el-link>
+          <el-link v-if="notifications.length > 0" type="danger" @click="handleDeleteAll">
+            清空
+          </el-link>
+        </span>
       </div>
       <el-scrollbar max-height="320px">
         <div v-if="notifications.length === 0 && !loading" class="empty">暂无通知</div>
         <div v-for="n in notifications" :key="n.id" class="notify-item" @click="handleRead(n)">
-          <div class="notify-title" :class="{ unread: !n.is_read }">
-            <span v-if="!n.is_read" class="dot" />
-            {{ n.title }}
+          <div class="notify-body">
+            <div class="notify-title" :class="{ unread: !n.is_read }">
+              <span v-if="!n.is_read" class="dot" />
+              {{ n.title }}
+            </div>
+            <div class="notify-content">{{ n.content }}</div>
+            <div class="notify-time">{{ n.created_at }}</div>
           </div>
-          <div class="notify-content">{{ n.content }}</div>
-          <div class="notify-time">{{ n.created_at }}</div>
+          <el-icon class="delete-btn" @click.stop="handleDelete(n)">
+            <Delete />
+          </el-icon>
         </div>
       </el-scrollbar>
     </div>
@@ -103,8 +141,8 @@ onBeforeUnmount(() => {
 </template>
 
 <script lang="ts">
-import { Bell } from '@element-plus/icons-vue'
-export default { components: { Bell } }
+import { Bell, Delete } from '@element-plus/icons-vue'
+export default { components: { Bell, Delete } }
 </script>
 
 <style scoped>
@@ -119,18 +157,43 @@ export default { components: { Bell } }
   font-weight: 600;
   margin-bottom: 8px;
 }
+.notify-actions {
+  display: flex;
+  gap: 12px;
+}
 .empty {
   color: #999;
   text-align: center;
   padding: 24px 0;
 }
 .notify-item {
+  display: flex;
+  align-items: flex-start;
   padding: 8px 4px;
   border-bottom: 1px solid #f2f2f2;
   cursor: pointer;
 }
 .notify-item:hover {
   background: #f7f9fc;
+}
+.notify-item:hover .delete-btn {
+  opacity: 1;
+}
+.notify-body {
+  flex: 1;
+  min-width: 0;
+}
+.delete-btn {
+  flex-shrink: 0;
+  margin-left: 8px;
+  margin-top: 2px;
+  color: #999;
+  opacity: 0;
+  transition: opacity 0.2s;
+  cursor: pointer;
+}
+.delete-btn:hover {
+  color: #f56c6c;
 }
 .notify-title {
   font-size: 13px;

@@ -1,5 +1,5 @@
 // api/notifications.ts — 消息通知中心 API 封装（E1）
-import { get, put } from '@/api/request'
+import { get, put, del } from '@/api/request'
 
 export interface NotificationItem {
   id: number
@@ -35,4 +35,14 @@ export function markRead(id: number) {
 // 全部标记已读
 export function markAllRead() {
   return put<any>('/notifications/read-all')
+}
+
+// 删除单条通知
+export function deleteNotification(id: number) {
+  return del<any>(`/notifications/${id}`)
+}
+
+// 清空全部通知
+export function deleteAllNotifications() {
+  return del<any>('/notifications')
 }

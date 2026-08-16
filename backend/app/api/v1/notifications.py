@@ -104,3 +104,38 @@ async def mark_all_read(
     )
     await db.commit()
     return success_response(message="已全部标记已读")
+
+
+@router.delete("/{notification_id}", summary="删除单条通知")
+async def delete_notification(
+    notification_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """仅可删除属于自己的通知；越权统一 404。"""
+    result = await db.execute(
+        select(Notification).where(
+            Notification.id == notification_id,
+            Notification.user_id == current_user.id,
+        )
+    )
+    notification = result.scalar_one_or_none()
+    if notification is None:
+        raise BizException(code=2001, message="通知不存在", http_status=404)
+
+    await db.delete(notification)
+    await db.commit()
+    return success_response(message="已删除通知")
+
+
+@router.delete("", summary="清空全部通知")
+async def delete_all_notifications(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """删除当前用户全部通知（已读+未读）。"""
+    await db.execute(
+        Notification.__table__.delete().where(Notification.user_id == current_user.id)
+    )
+    await db.commit()
+    return success_response(message="已清空全部通知")
