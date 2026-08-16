@@ -20,7 +20,7 @@ def client():
     pytest.importorskip("httpx")
     pytest.importorskip("fastapi")
 
-    from httpx import AsyncClient, ASGITransport
+    from httpx import ASGITransport, AsyncClient
 
     from app.main import app
 

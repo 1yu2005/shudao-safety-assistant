@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 from typing import Optional, Set
 
-from fastapi import APIRouter, Depends, File, UploadFile, Query
+from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import FileResponse
 from loguru import logger
 from sqlalchemy import and_, func, select, update

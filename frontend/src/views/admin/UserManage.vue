@@ -133,11 +133,22 @@ async function submitEdit() {
   }
 }
 
-// 启用/禁用
+// 启用/禁用（D3：禁用为敏感操作，需操作人密码二次校验）
 async function handleToggleActive(row: AdminUserItem) {
   try {
     if (row.is_active) {
-      await disableUser(row.id)
+      const { value } = await ElMessageBox.prompt(
+        '禁用为敏感操作，请输入你的登录密码进行二次校验',
+        `禁用用户 ${row.username}`,
+        {
+          confirmButtonText: '确认禁用',
+          cancelButtonText: '取消',
+          inputType: 'password',
+          inputPlaceholder: '操作人登录密码',
+          inputValidator: (v) => (v && v.length >= 6 ? true : '密码至少 6 位'),
+        },
+      )
+      await disableUser(row.id, value)
       ElMessage.success('账号已禁用')
     } else {
       await enableUser(row.id)
@@ -145,22 +156,29 @@ async function handleToggleActive(row: AdminUserItem) {
     }
     loadUsers()
   } catch (e: any) {
-    ElMessage.error(e.message || '操作失败')
+    if (e !== 'cancel' && e?.message !== 'cancel') {
+      ElMessage.error(e.message || '操作失败')
+    }
   }
 }
 
-// 角色变更
+// 角色变更（D3：敏感操作，需操作人密码二次校验）
 const roleVisible = ref(false)
-const roleForm = reactive({ id: 0, username: '', role: 'employee' })
+const roleForm = reactive({ id: 0, username: '', role: 'employee', verification_password: '' })
 function openRole(row: AdminUserItem) {
   roleForm.id = row.id
   roleForm.username = row.username
   roleForm.role = row.role
+  roleForm.verification_password = ''
   roleVisible.value = true
 }
 async function submitRole() {
+  if (!roleForm.verification_password || roleForm.verification_password.length < 6) {
+    ElMessage.warning('请输入操作人登录密码（至少 6 位）进行二次校验')
+    return
+  }
   try {
-    await changeUserRole(roleForm.id, roleForm.role)
+    await changeUserRole(roleForm.id, roleForm.role, roleForm.verification_password)
     ElMessage.success('角色已更新')
     roleVisible.value = false
     loadUsers()
@@ -407,13 +425,20 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <!-- 角色变更弹窗 -->
+    <!-- 角色变更弹窗（D3：敏感操作，需操作人密码二次校验） -->
     <el-dialog v-model="roleVisible" :title="`修改角色：${roleForm.username}`" width="380px">
       <el-select v-model="roleForm.role" style="width: 100%">
         <el-option label="普通员工" value="employee" />
         <el-option label="安全员" value="safety_officer" />
         <el-option label="管理员" value="admin" />
       </el-select>
+      <el-input
+        v-model="roleForm.verification_password"
+        type="password"
+        show-password
+        placeholder="操作人登录密码（二次校验）"
+        style="margin-top: 12px"
+      />
       <template #footer>
         <el-button @click="roleVisible = false">取消</el-button>
         <el-button type="primary" @click="submitRole">保存</el-button>

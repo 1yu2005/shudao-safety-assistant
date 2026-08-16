@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
 from loguru import logger
-from sqlalchemy import select, func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -16,25 +16,61 @@ from app.core.rate_limit import rate_limiter
 from app.core.redis import get_redis
 from app.core.response import BizException, success_response
 from app.core.security import (
+    ONLINE_USERS_KEY,
     create_access_token,
+    create_refresh_token,
     decode_access_token,
     hash_password,
+    jwt_blacklist_key,
     verify_password,
 )
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
 from app.schemas.auth import (
-    LoginRequest,
-    RegisterRequest,
-    UserInfo,
     ChangePasswordRequest,
-    UpdateProfileRequest,
     ForgotPasswordRequest,
+    LoginRequest,
+    LogoutRequest,
+    RefreshRequest,
+    RegisterRequest,
     ResetPasswordRequest,
+    UpdateProfileRequest,
+    UserInfo,
 )
 from app.services.audit_service import record_audit
 
 router = APIRouter()
+
+
+def _refresh_set_key(user_id: int) -> str:
+    """当前用户活跃 refresh token 集合 key（D2：登出/刷新时精确撤销）。"""
+    return f"jwt:refresh:{user_id}"
+
+
+async def _issue_token_pair(user_id: int, db: AsyncSession) -> dict:
+    """签发 access+refresh 双令牌，并维护活跃状态（在线集合 + refresh 集合）。"""
+    access_token = create_access_token(user_id)
+    refresh_token, refresh_jti = create_refresh_token(user_id)
+    refresh_ttl = settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
+
+    redis = get_redis()
+    pipe = redis.pipeline()
+    pipe.sadd(_refresh_set_key(user_id), refresh_jti)
+    pipe.expire(_refresh_set_key(user_id), refresh_ttl)
+    pipe.sadd(ONLINE_USERS_KEY, str(user_id))
+    pipe.expire(ONLINE_USERS_KEY, refresh_ttl)
+    await pipe.execute()
+
+    # F3：同步在线用户数指标（登录/刷新时更新）
+    from app.core.metrics import online_users_gauge
+    online_users_gauge.set(await redis.scard(ONLINE_USERS_KEY))
+
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    }
 
 
 @router.post("/register")
@@ -66,13 +102,11 @@ async def register(
     if settings.REGISTER_APPROVAL_ENABLED:
         return success_response(message="注册成功，请等待管理员审批后登录")
 
-    # 4. 关闭审批：保持原「注册即登录」行为
-    access_token = create_access_token(user.id)
+    # 4. 关闭审批：保持原「注册即登录」行为（D2：签发双令牌）
+    tokens = await _issue_token_pair(user.id, db)
     return success_response(
         data={
-            "access_token": access_token,
-            "token_type": "bearer",
-            "expires_in": settings.JWT_EXPIRE_HOURS * 3600,
+            **tokens,
             "user": UserInfo.model_validate(user).model_dump(),
         }
     )
@@ -138,14 +172,57 @@ async def login(
     # 显式 refresh 使其变为真实 datetime，避免后续序列化/比较踩到表达式对象
     await db.refresh(user, attribute_names=["last_login"])
 
-    # 8. 签发 Token
-    access_token = create_access_token(user.id)
+    # 8. 签发双令牌（D2：access 短时 + refresh 长时，refresh 入活跃集合）
+    tokens = await _issue_token_pair(user.id, db)
 
     return success_response(
         data={
-            "access_token": access_token,
-            "token_type": "bearer",
-            "expires_in": settings.JWT_EXPIRE_HOURS * 3600,
+            **tokens,
+            "user": UserInfo.model_validate(user).model_dump(),
+        }
+    )
+
+
+@router.post("/refresh", summary="刷新令牌（D2）")
+async def refresh(
+    req: RefreshRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """用 refresh token 换取新的 access+refresh 对（轮换机制）。
+
+    - 校验：type=refresh、jti 仍在活跃集合、用户存在且启用
+    - 成功后旧 refresh 从活跃集合移除（一次性），签发新对
+    """
+    payload = decode_access_token(req.refresh_token)
+    if payload is None or payload.get("type") != "refresh":
+        raise BizException(code=1002, message="刷新令牌无效或已过期", http_status=401)
+
+    user_id_str = payload.get("sub")
+    jti = payload.get("jti")
+    if user_id_str is None or not jti:
+        raise BizException(code=1002, message="刷新令牌无效或已过期", http_status=401)
+    try:
+        user_id = int(user_id_str)
+    except (ValueError, TypeError):
+        raise BizException(code=1002, message="刷新令牌无效或已过期", http_status=401)
+
+    redis = get_redis()
+    # jti 必须仍在该用户的活跃 refresh 集合中（登出会删除整个集合 → 立即失效）
+    active = await redis.sismember(_refresh_set_key(user_id), jti)
+    if not active:
+        raise BizException(code=1002, message="刷新令牌无效或已过期", http_status=401)
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if user is None or not user.is_active or user.approval_status != "approved":
+        raise BizException(code=1003, message="账号不可用，请联系管理员", http_status=403)
+
+    # 轮换：移除旧 jti，签发新对
+    await redis.srem(_refresh_set_key(user_id), jti)
+    tokens = await _issue_token_pair(user.id, db)
+    return success_response(
+        data={
+            **tokens,
             "user": UserInfo.model_validate(user).model_dump(),
         }
     )
@@ -153,22 +230,34 @@ async def login(
 
 @router.post("/logout")
 async def logout(
+    req: LogoutRequest,
     request: Request,
     current_user: User = Depends(get_current_user),
 ):
-    # 提取 Token
+    # F8/D2：撤销 access（按 jti 拉黑到其自然过期）+ 撤销该用户全部 refresh + 移出在线集合
     auth_header = request.headers.get("Authorization", "")
     token = auth_header.replace("Bearer ", "")
+    redis = get_redis()
 
-    # 计算剩余有效期，写入黑名单
+    # 1. access token 拉黑（TTL = 剩余有效期，防重放）
     payload = decode_access_token(token)
     if payload:
+        jti = payload.get("jti")
         exp_timestamp = payload.get("exp", 0)
         now = datetime.now(timezone.utc).timestamp()
         remaining = int(exp_timestamp - now)
-        if remaining > 0:
-            redis = get_redis()
-            await redis.setex(f"blacklist:{token}", remaining, "1")
+        if jti and remaining > 0:
+            await redis.setex(jwt_blacklist_key(jti), remaining, "1")
+
+    # 2. 撤销该用户全部活跃 refresh（D2：登出即全部失效，不依赖前端是否回传）
+    refresh_key = _refresh_set_key(current_user.id)
+    deleted = await redis.delete(refresh_key)
+
+    # 3. 移出在线集合并同步指标
+    await redis.srem(ONLINE_USERS_KEY, str(current_user.id))
+    if deleted:
+        from app.core.metrics import online_users_gauge
+        online_users_gauge.set(await redis.scard(ONLINE_USERS_KEY))
 
     return success_response(data=None, message="已登出")
 

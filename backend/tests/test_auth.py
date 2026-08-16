@@ -26,7 +26,6 @@ from app.schemas.auth import (
     RegisterRequest,
 )
 
-
 # ---------- 密码哈希 ----------
 
 def test_hash_verify_roundtrip():

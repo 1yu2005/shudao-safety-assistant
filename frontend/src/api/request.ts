@@ -5,9 +5,9 @@
 //   3. 响应拦截器：解包后端统一响应信封 {code, message, data}
 //        - code !== 0 → 弹错误提示并 reject
 //        - 登录接口 401 → 透传「用户名或密码错误」给调用方展示
-//        - 其他接口 401 → 判定会话过期，清理登录态并跳回登录页
+//        - 其他接口 401 → 尝试用 refresh token 自动续期（D2），失败才清理登录态回登录页
 //   4. 导出便捷方法 get/post/put/del，返回已解包的 ApiResponse<T>
-import axios, { type AxiosInstance } from 'axios'
+import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
 
 // 后端统一响应结构：{ code: 业务码, message: 提示信息, data: 数据 }
@@ -31,6 +31,50 @@ request.interceptors.request.use((config) => {
   return config
 })
 
+// ---------- D2 双令牌：access 过期时自动用 refresh 续期 ----------
+let isRefreshing = false
+// 续期期间并发到达的 401 请求排队，拿到新 token 后统一重放
+let pendingQueue: Array<{
+  config: InternalAxiosRequestConfig
+  resolve: (value: any) => void
+  reject: (reason?: any) => void
+}> = []
+
+// 清理本地登录态（登出/续期失败时调用）
+function clearAuthState() {
+  localStorage.removeItem('token')
+  localStorage.removeItem('refreshToken')
+  localStorage.removeItem('userInfo')
+}
+
+// 调用 /auth/refresh 换取新令牌对，并写回 localStorage，返回新 access token
+async function refreshAccessToken(): Promise<string> {
+  const refreshToken = localStorage.getItem('refreshToken')
+  if (!refreshToken) throw new Error('缺少刷新令牌')
+  // 用裸 axios 调用，避免再次进入本拦截器造成递归
+  const resp = await axios.post<ApiResponse<any>>('/api/v1/auth/refresh', {
+    refresh_token: refreshToken,
+  })
+  const res = resp.data
+  if (res.code !== 0) throw new Error(res.message || '刷新令牌已失效')
+  localStorage.setItem('token', res.data.access_token)
+  localStorage.setItem('refreshToken', res.data.refresh_token)
+  return res.data.access_token
+}
+
+// 重放排队请求：token 为空表示续期失败，统一 reject
+function flushPendingQueue(token: string | null, error?: any) {
+  while (pendingQueue.length) {
+    const item = pendingQueue.shift()!
+    if (token) {
+      item.config.headers.Authorization = `Bearer ${token}`
+      request(item.config).then(item.resolve).catch(item.reject)
+    } else {
+      item.reject(error || new Error('登录已过期'))
+    }
+  }
+}
+
 // 响应拦截器
 request.interceptors.response.use(
   (response) => {
@@ -47,7 +91,7 @@ request.interceptors.response.use(
     // 解包：直接返回 response.data（即 {code, message, data}），而非整个 AxiosResponse
     return response.data
   },
-  (error) => {
+  async (error) => {
     const status = error.response?.status
     const url = error.config?.url || ''
     // D8：优先使用后端返回的可行动 message；无响应体时按状态码兜底
@@ -58,10 +102,35 @@ request.interceptors.response.use(
         new Error(backendMessage || '用户名或密码错误'),
       )
     }
+    // D2：除 login/refresh 外的接口 401 → 尝试自动续期后重放一次
+    if (status === 401 && !url.includes('/auth/refresh')) {
+      const config = error.config as InternalAxiosRequestConfig
+      if (isRefreshing) {
+        // 已有续期在进行：排队等待新 token 后重放
+        return new Promise((resolve, reject) => {
+          pendingQueue.push({ config, resolve, reject })
+        })
+      }
+      isRefreshing = true
+      try {
+        const newToken = await refreshAccessToken()
+        flushPendingQueue(newToken)
+        config.headers.Authorization = `Bearer ${newToken}`
+        return await request(config)
+      } catch (refreshErr) {
+        // 续期失败（refresh 也过期/被登出撤销）→ 清理登录态并回登录页
+        clearAuthState()
+        flushPendingQueue(null, refreshErr)
+        ElMessage.error('登录已过期，请重新登录')
+        window.location.href = '/login'
+        return Promise.reject(refreshErr)
+      } finally {
+        isRefreshing = false
+      }
+    }
     if (status === 401) {
-      // 其他接口 401：Token 失效/已登出 → 清理本地登录态并强制回登录页
-      localStorage.removeItem('token')
-      localStorage.removeItem('userInfo')
+      // refresh 接口自身 401：refresh 失效 → 清理登录态
+      clearAuthState()
       ElMessage.error('登录已过期，请重新登录')
       window.location.href = '/login'
     } else {

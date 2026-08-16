@@ -89,9 +89,9 @@ export function updateAdminUser(id: number, data: AdminUserUpdateRequest) {
   return put(`/admin/users/${id}`, data)
 }
 
-// C1 禁用账号
-export function disableUser(id: number) {
-  return put(`/admin/users/${id}/disable`)
+// C1 禁用账号（D3：需操作人密码二次校验）
+export function disableUser(id: number, verificationPassword: string) {
+  return put(`/admin/users/${id}/disable`, { verification_password: verificationPassword })
 }
 
 // C1 启用账号
@@ -99,9 +99,9 @@ export function enableUser(id: number) {
   return put(`/admin/users/${id}/enable`)
 }
 
-// C2 赋予/降级角色
-export function changeUserRole(id: number, role: string) {
-  return put(`/admin/users/${id}/role`, { role })
+// C2 赋予/降级角色（D3：需操作人密码二次校验）
+export function changeUserRole(id: number, role: string, verificationPassword: string) {
+  return put(`/admin/users/${id}/role`, { role, verification_password: verificationPassword })
 }
 
 // D9 审批通过
@@ -137,6 +137,11 @@ export interface DashboardStats {
 // E3 管理员控制台聚合统计
 export function getDashboardStats() {
   return get<DashboardStats>('/admin/dashboard/stats')
+}
+
+// F10 LLM 成本与调用量统计（管理端看板）
+export function getLlmCosts(days = 7) {
+  return get('/admin/llm/costs', { days })
 }
 
 // ---- E4 知识库管理 ----

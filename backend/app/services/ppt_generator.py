@@ -17,11 +17,11 @@ from typing import Dict, List, Optional
 import httpx
 from loguru import logger
 from pptx import Presentation
-from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
-from pptx.enum.text import PP_ALIGN
 from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import PP_ALIGN
 from pptx.oxml.ns import qn
+from pptx.util import Inches, Pt
 
 from app.core.config import settings
 from app.core.response import BizException

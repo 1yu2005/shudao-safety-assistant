@@ -8,7 +8,6 @@ hazards.py 的动态段 /{hazard_id} 吞掉（hazards.py 内部 H07 /stats 同�
 职责：仅做参数校验 + 调用 Service + 返回 Response。
 所有端点返回统一格式 {code, message, data}（success_response 封装）。
 """
-from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -16,7 +15,7 @@ from fastapi import APIRouter, Depends, Query
 from app.core.deps import get_current_user
 from app.core.response import success_response
 from app.models.user import User
-from app.services.hazard_stats_service import get_hazard_stats_service, HazardStatsService
+from app.services.hazard_stats_service import HazardStatsService, get_hazard_stats_service
 
 router = APIRouter()
 

@@ -14,21 +14,24 @@
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import select, func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.deps import require_role
+from app.core.permissions import require_permission
 from app.core.response import BizException, success_response
 from app.models.audit_log import AuditLog
 from app.models.chat import ChatMessage, ChatSession
 from app.models.hazard import Hazard
+from app.models.llm_call_log import LlmCallLog
 from app.models.ppt import PptProject
 from app.models.user import User
 from app.schemas.auth import (
-    AdminUserUpdateRequest,
     AdminChangeRoleRequest,
+    AdminUserUpdateRequest,
+    DisableUserRequest,
     RejectUserRequest,
 )
 from app.services.audit_service import record_audit
@@ -42,6 +45,18 @@ def _client_info(request: Request) -> tuple[str | None, str | None]:
     ip = request.client.host if request.client else None
     ua = request.headers.get("User-Agent", "")
     return ip, ua
+
+
+def _verify_sensitive_action(admin: User, verification_password: str) -> None:
+    """D3 敏感操作二次校验：核对操作人登录密码。
+
+    密码错误一律 401（与登录失败同码，不暴露细节）；未携带密码由
+    schema 必填约束拦截，不会走到这里。
+    """
+    from app.core.security import verify_password
+
+    if not verify_password(verification_password, admin.password_hash):
+        raise BizException(code=1002, message="操作人密码校验失败", http_status=401)
 
 
 @router.get("/users", summary="管理员：用户列表（分页+筛选）")
@@ -120,14 +135,17 @@ async def admin_update_user(
     return success_response(message="用户信息已更新")
 
 
-@router.put("/users/{user_id}/disable", summary="管理员：禁用账号")
+@router.put("/users/{user_id}/disable", summary="管理员：禁用账号（D3 二次校验）")
 async def admin_disable_user(
     user_id: int,
+    req: DisableUserRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_role("admin")),
 ):
-    """禁用账号；禁止禁用自己（避免把自己锁在门外）。"""
+    """禁用账号（D3 敏感操作：需操作人密码二次校验）；禁止禁用自己。"""
+    _verify_sensitive_action(admin, req.verification_password)
+
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if user is None:
         raise BizException(code=2001, message="用户不存在", http_status=404)
@@ -140,7 +158,8 @@ async def admin_disable_user(
     ip, ua = _client_info(request)
     await record_audit(
         db, user_id=admin.id, action_type="user_disable",
-        target_type="user", target_id=user.id, details={"username": user.username},
+        target_type="user", target_id=user.id,
+        details={"username": user.username, "verified": True},
         ip_address=ip, user_agent=ua,
     )
     await db.commit()
@@ -172,7 +191,7 @@ async def admin_enable_user(
     return success_response(message="账号已启用")
 
 
-@router.put("/users/{user_id}/role", summary="管理员：赋予/降级用户角色")
+@router.put("/users/{user_id}/role", summary="管理员：赋予/降级用户角色（D3 二次校验）")
 async def admin_change_role(
     user_id: int,
     req: AdminChangeRoleRequest,
@@ -180,7 +199,9 @@ async def admin_change_role(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_role("admin")),
 ):
-    """角色变更（C2）：不能修改自己的角色；变更前后值写入审计。"""
+    """角色变更（C2，D3 敏感操作：需操作人密码二次校验）；不能修改自己的角色。"""
+    _verify_sensitive_action(admin, req.verification_password)
+
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if user is None:
         raise BizException(code=2001, message="用户不存在", http_status=404)
@@ -198,7 +219,7 @@ async def admin_change_role(
     await record_audit(
         db, user_id=admin.id, action_type="user_role_change",
         target_type="user", target_id=user.id,
-        details={"username": user.username, "old_role": old_role, "new_role": req.role},
+        details={"username": user.username, "old_role": old_role, "new_role": req.role, "verified": True},
         ip_address=ip, user_agent=ua,
     )
     await db.commit()
@@ -402,4 +423,73 @@ async def dashboard_stats(
         },
         "chat": {"sessions": total_sessions, "messages": total_messages},
         "ppt": {"total": total_ppt, "completed": completed_ppt},
+    })
+
+
+@router.get("/llm/costs", summary="管理员：LLM 成本与调用量统计（F10）")
+async def llm_cost_stats(
+    days: int = Query(7, ge=1, le=90, description="统计窗口（天）"),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_permission("llm:cost_view")),
+):
+    """LLM 调用成本看板：窗口内总成本/调用次数 + 按场景/模型拆分 + Top 用户。
+
+    token 数优先取真实 usage，缺失时按字符估算并标记（估算成本仅供参考）。
+    """
+    start = datetime.now() - timedelta(days=days)
+
+    # 1. 总体汇总（单次聚合，避免多次全表扫描）
+    total_row = (await db.execute(
+        select(
+            func.count(LlmCallLog.id),
+            func.coalesce(func.sum(LlmCallLog.cost), 0.0),
+            func.coalesce(func.sum(LlmCallLog.prompt_tokens), 0),
+            func.coalesce(func.sum(LlmCallLog.completion_tokens), 0),
+            func.coalesce(func.sum(LlmCallLog.duration_ms), 0),
+        ).where(LlmCallLog.created_at >= start)
+    )).one()
+    total_calls, total_cost, total_prompt_tokens, total_completion_tokens, total_duration_ms = total_row
+
+    # 2. 按场景拆分
+    by_scene_rows = (await db.execute(
+        select(LlmCallLog.scene, func.count(LlmCallLog.id), func.coalesce(func.sum(LlmCallLog.cost), 0.0))
+        .where(LlmCallLog.created_at >= start)
+        .group_by(LlmCallLog.scene)
+    )).all()
+    by_scene = [{"scene": r[0], "calls": r[1], "cost": round(r[2], 6)} for r in by_scene_rows]
+
+    # 3. 按模型拆分
+    by_model_rows = (await db.execute(
+        select(LlmCallLog.model, func.count(LlmCallLog.id), func.coalesce(func.sum(LlmCallLog.cost), 0.0))
+        .where(LlmCallLog.created_at >= start)
+        .group_by(LlmCallLog.model)
+    )).all()
+    by_model = [{"model": r[0], "calls": r[1], "cost": round(r[2], 6)} for r in by_model_rows]
+
+    # 4. Top 用户（按成本降序，取前 10）
+    top_user_rows = (await db.execute(
+        select(
+            LlmCallLog.user_id,
+            func.count(LlmCallLog.id),
+            func.coalesce(func.sum(LlmCallLog.cost), 0.0),
+        )
+        .where(LlmCallLog.created_at >= start, LlmCallLog.user_id.is_not(None))
+        .group_by(LlmCallLog.user_id)
+        .order_by(func.sum(LlmCallLog.cost).desc())
+        .limit(10)
+    )).all()
+    top_users = [{"user_id": r[0], "calls": r[1], "cost": round(r[2], 6)} for r in top_user_rows]
+
+    return success_response(data={
+        "window_days": days,
+        "total": {
+            "calls": total_calls,
+            "cost": round(total_cost, 6),
+            "prompt_tokens": total_prompt_tokens,
+            "completion_tokens": total_completion_tokens,
+            "duration_ms": total_duration_ms,
+        },
+        "by_scene": by_scene,
+        "by_model": by_model,
+        "top_users": top_users,
     })

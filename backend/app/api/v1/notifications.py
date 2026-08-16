@@ -4,7 +4,7 @@
 全部端点需登录，仅返回当前用户自己的通知（user_id 由 JWT 决定，不可越权）。
 """
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -12,7 +12,7 @@ from app.core.deps import get_current_user
 from app.core.response import BizException, success_response
 from app.models.notification import Notification
 from app.models.user import User
-from app.schemas.notification import NotificationOut, NotificationListResponse
+from app.schemas.notification import NotificationListResponse, NotificationOut
 
 router = APIRouter()
 

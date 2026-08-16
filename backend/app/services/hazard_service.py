@@ -10,26 +10,37 @@
 from datetime import datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import select, func, desc, asc, and_, or_
+from dateutil.relativedelta import relativedelta
+from fastapi import Depends
+from sqlalchemy import and_, asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.exc import StaleDataError
-from fastapi import Depends
-from dateutil.relativedelta import relativedelta
 
 from app.core.database import get_db
-from app.core.permissions import HAZARD_MANAGE_ROLES, ensure_roles
+from app.core.permissions import check_permission
 from app.core.response import BizException
 from app.models.hazard import Hazard, HazardAssignment, HazardRectification, HazardReview
 from app.models.user import User
-from app.services.notification_service import notify_user
 from app.schemas.hazard import (
-    HazardCreate, HazardAssignRequest, RectificationSubmitRequest,
-    ReviewSubmitRequest, HazardListQuery, HazardResponse, HazardListItem,
-    HazardDetailResponse, HazardAssignResponse, StatsResponse, TimelineItem,
-    RectificationResponse, ReviewResponse, MonthlyTrendItem,
-    HazardLevel, HazardStatus,
+    HazardAssignRequest,
+    HazardAssignResponse,
+    HazardCreate,
+    HazardDetailResponse,
+    HazardLevel,
+    HazardListItem,
+    HazardListQuery,
+    HazardResponse,
+    HazardStatus,
+    MonthlyTrendItem,
+    RectificationResponse,
+    RectificationSubmitRequest,
+    ReviewResponse,
+    ReviewSubmitRequest,
+    StatsResponse,
+    TimelineItem,
 )
+from app.services.notification_service import notify_user
 
 
 class HazardService:
@@ -199,7 +210,7 @@ class HazardService:
             timeline.append(TimelineItem.model_validate({
                 "type": "整改",
                 "operator_name": rectifier_name,
-                "content": f"提交了整改反馈",
+                "content": "提交了整改反馈",
                 "timestamp": rect.submitted_at,
                 "extra": {"description": rect.description, "has_images": bool(rect.images)},
             }))
@@ -299,12 +310,9 @@ class HazardService:
         if not hazard:
             raise BizException(code=4002, message="隐患不存在", http_status=404)
 
-        # 2. 权限校验（G2：收敛到统一权限助手）
-        ensure_roles(
-            operator_role,
-            HAZARD_MANAGE_ROLES,
-            message="只有管理员或安全员可以派单",
-        )
+        # 2. 权限校验（C3：收敛到统一权限矩阵）
+        if not check_permission(operator_role, "hazard:assign"):
+            raise BizException(code=1003, message="只有管理员或安全员可以派单", http_status=403)
         if hazard.status != "pending":
             raise BizException(code=4001, message="只有待处理状态的隐患可以派单")
 
@@ -434,12 +442,9 @@ class HazardService:
         if not hazard:
             raise BizException(code=4002, message="隐患不存在", http_status=404)
 
-        # 2. 权限校验（G2：收敛到统一权限助手）
-        ensure_roles(
-            operator_role,
-            HAZARD_MANAGE_ROLES,
-            message="只有管理员或安全员可以验收",
-        )
+        # 2. 权限校验（C3：收敛到统一权限矩阵）
+        if not check_permission(operator_role, "hazard:review"):
+            raise BizException(code=1003, message="只有管理员或安全员可以验收", http_status=403)
         if hazard.status != "reviewing":
             raise BizException(code=4001, message="只有待验收状态的隐患可以验收")
 

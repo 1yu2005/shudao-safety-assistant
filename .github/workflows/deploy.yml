@@ -1,0 +1,75 @@
+# =====================================================================
+# I4 部署流水线（SSH 远程滚动部署）
+# 触发：手动（workflow_dispatch，选择环境 staging/prod）
+# 流程：拉取指定 tag 镜像 → 远程 docker compose 滚动重启 → 健康检查
+# 需要仓库 Secrets：
+#   DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY / DEPLOY_PATH
+# 回滚：将 tag 指回上一版本镜像重新执行本流水线；或登录服务器
+#       `docker compose pull && docker compose up -d` 完成手动回滚。
+# =====================================================================
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "部署环境"
+        required: true
+        default: staging
+        type: choice
+        options: [staging, prod]
+      tag:
+        description: "镜像 tag（如 latest / v1.0.0）"
+        required: true
+        default: latest
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build remote compose file
+        run: |
+          mkdir -p .deploy
+          sed \
+            -e "s|__BACKEND_IMAGE__|${DOCKERHUB_USERNAME}/shudao-backend:${{ inputs.tag }}|" \
+            -e "s|__FRONTEND_IMAGE__|${DOCKERHUB_USERNAME}/shudao-frontend:${{ inputs.tag }}|" \
+            docker/docker-compose.prod.yml > .deploy/docker-compose.yml
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+
+      - name: Upload compose to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          source: ".deploy/docker-compose.yml"
+          target: "${{ secrets.DEPLOY_PATH }}"
+
+      - name: Rolling restart & health check
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            cd ${{ secrets.DEPLOY_PATH }}
+            cp -f docker-compose.yml docker-compose.yml.bak || true
+            mv -f .deploy/docker-compose.yml docker-compose.yml
+            docker compose pull
+            docker compose up -d --no-deps --remove-orphans
+            # 健康检查（重试 30 次，单次 10s；失败自动回滚到上一版 compose）
+            for i in $(seq 1 30); do
+              if curl -sf http://127.0.0.1:8000/api/v1/health > /dev/null; then
+                echo "health check passed"
+                exit 0
+              fi
+              sleep 10
+            done
+            echo "health check failed, rolling back"
+            mv -f docker-compose.yml.bak docker-compose.yml
+            docker compose up -d --no-deps
+            exit 1

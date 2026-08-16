@@ -1,7 +1,7 @@
 // store/auth.ts — 认证状态管理（Pinia setup store）
-// 职责：集中管理登录态（token + 当前用户信息），并在 localStorage 持久化：
-//   login()          调用后端 /auth/login，成功后保存 token/userInfo 并跳转页面
-//   logout()         调用后端 /auth/logout 注销服务端，随后清理本地登录态并回登录页
+// 职责：集中管理登录态（access token + refresh token + 当前用户信息），并在 localStorage 持久化：
+//   login()          调用后端 /auth/login，成功后保存 token/refreshToken/userInfo 并跳转页面
+//   logout()         调用后端 /auth/logout 注销服务端（携带 refresh_token 一并撤销），随后清理本地登录态
 //   fetchUserInfo()  调用后端 /auth/me 刷新用户信息（页面刷新后恢复登录状态）
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
@@ -14,6 +14,15 @@ interface UserInfo {
   real_name: string
   role: string
   department: string | null
+}
+
+// 统一保存登录态（access/refresh/userInfo），供 login/register 复用
+function saveAuth(data: any) {
+  localStorage.setItem('token', data.access_token)
+  if (data.refresh_token) {
+    localStorage.setItem('refreshToken', data.refresh_token)
+  }
+  localStorage.setItem('userInfo', JSON.stringify(data.user))
 }
 
 export const useAuthStore = defineStore('auth', () => {
@@ -32,10 +41,9 @@ export const useAuthStore = defineStore('auth', () => {
   // 登录：redirect 为路由守卫记录的原目标路径，登录成功后跳回
   async function login(username: string, password: string, redirect?: string) {
     const res = await post<any>('/auth/login', { username, password })
+    saveAuth(res.data)
     token.value = res.data.access_token
     userInfo.value = res.data.user
-    localStorage.setItem('token', token.value)
-    localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
     router.push(redirect || '/')
   }
 
@@ -51,23 +59,25 @@ export const useAuthStore = defineStore('auth', () => {
   }) {
     const res = await post<any>('/auth/register', payload)
     if (res.data?.access_token) {
+      saveAuth(res.data)
       token.value = res.data.access_token
       userInfo.value = res.data.user
-      localStorage.setItem('token', token.value)
-      localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
     }
     // 返回响应数据，由调用方根据是否有 access_token 决定跳转逻辑
     return res.data
   }
 
-  // 退出登录：先通知后端将 Token 加入黑名单，finally 保证本地状态必被清理
+  // 退出登录：先通知后端撤销 access（黑名单）+ refresh（活跃集合），finally 保证本地状态必被清理
   async function logout() {
     try {
-      await post('/auth/logout')
+      await post('/auth/logout', {
+        refresh_token: localStorage.getItem('refreshToken') || undefined,
+      })
     } finally {
       token.value = ''
       userInfo.value = null
       localStorage.removeItem('token')
+      localStorage.removeItem('refreshToken')
       localStorage.removeItem('userInfo')
       router.push('/login')
     }

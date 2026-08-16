@@ -13,16 +13,22 @@
 from datetime import datetime, timedelta
 from typing import List, Optional
 
-from sqlalchemy import select, func, and_
-from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import Depends
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.models.hazard import Hazard
 from app.models.user import User
 from app.schemas.hazard import (
-    StatsOverview, StatsTrend, StatsTrendItem, StatsGroup, StatsGroupItem,
-    HazardLevel, HazardStatus, HazardCategory,
+    HazardCategory,
+    HazardLevel,
+    HazardStatus,
+    StatsGroup,
+    StatsGroupItem,
+    StatsOverview,
+    StatsTrend,
+    StatsTrendItem,
 )
 
 

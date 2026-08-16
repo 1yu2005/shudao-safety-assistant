@@ -1,0 +1,89 @@
+# 生产环境 compose（I4 部署流水线使用）——由 deploy.yml 渲染镜像地址后上传服务器
+# 与开发版差异：不 build，直接从镜像仓库拉取；不含 GPU 块（适配通用云主机/单机）；
+# 端口仅暴露 frontend 80，DB/Redis 不对外。
+# 渲染占位符：__BACKEND_IMAGE__ / __FRONTEND_IMAGE__
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: shudao-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: shudao_safety
+      MYSQL_CHARSET: utf8mb4
+      MYSQL_COLLATION: utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: shudao-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    image: __BACKEND_IMAGE__
+    container_name: shudao-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql+asyncmy://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/shudao_safety?charset=utf8mb4
+      DATABASE_URL_SYNC: mysql+pymysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/shudao_safety?charset=utf8mb4
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
+      QWEN_FLASH_API_KEY: ${QWEN_FLASH_API_KEY}
+      VLM_API_KEY: ${VLM_API_KEY}
+      EMBEDDING_MODEL_PATH: /models/bge-large-zh-v1.5
+      RERANKER_MODEL_PATH: /models/bge-reranker-base
+      PPT_OUTPUT_DIR: /app/ppt_outputs
+      PPT_TEMPLATE_DIR: /app/templates/ppt
+      UPLOAD_DIR: /app/uploads
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://your-frontend-domain.example.com}
+    volumes:
+      - ${BGE_LARGE_PATH}:/models/bge-large-zh-v1.5:ro
+      - ${BGE_RERANKER_PATH}:/models/bge-reranker-base:ro
+      - ../backend/milvus_data.db:/app/milvus_data.db
+      - ppt_outputs:/app/ppt_outputs
+      - uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  frontend:
+    image: __FRONTEND_IMAGE__
+    container_name: shudao-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  mysql_data:
+  redis_data:
+  ppt_outputs:
+  uploads:

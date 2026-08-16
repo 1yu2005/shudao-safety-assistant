@@ -1,8 +1,8 @@
-"""PPT大纲生成服务 - 复用chat_service的LLM能力生成PPT大纲和内容
+"""PPT大纲生成服务 - 复用 LLM 能力生成PPT大纲和内容
 
 注意：PPT 大纲/逐页内容为长文本（10 页大纲 JSON 约 1500+ tokens），
-chat_service.stream_chat 硬编码 max_tokens=1024 会截断输出，
-故本服务复用其 MODELS 双模型容灾配置，另以更大的 max_tokens 做长文生成。
+llm_service 非流式调用默认 max_tokens 可按需调大，主备模型容灾与
+成本记录统一由 llm_service 收敛（F10）。
 """
 
 import asyncio
@@ -14,46 +14,28 @@ from loguru import logger
 
 from app.core.response import BizException
 from app.rag.retriever import retriever
-from app.services.chat_service import MODELS, _build_client, build_messages
+from app.services.chat_service import build_messages
 
 
 class PPTService:
     """PPT大纲和内容生成服务"""
 
-    async def _llm_generate(self, prompt: str, retrieved_docs: list, max_tokens: int) -> str:
-        """长文生成（非流式聚合全部 token）。
+    async def _llm_generate(self, prompt: str, retrieved_docs: list, max_tokens: int,
+                            scene: str = "ppt_outline") -> str:
+        """长文生成（F10：统一走 llm_service.llm_chat_completion）。
 
-        与 chat_service.stream_chat 同源（MODELS 主备容灾），仅调大 max_tokens
-        以容纳完整大纲/逐页内容；主模型失败自动切换备用模型。
+        调大 max_tokens 以容纳完整大纲/逐页内容；主模型失败自动切换备用模型；
+        token 用量与成本自动写入 LlmCallLog。
         """
         messages = build_messages([], prompt, retrieved_docs)
+        from app.services.llm_service import llm_chat_completion
 
-        last_error = None
-        for name in ("primary", "fallback"):
-            cfg = MODELS[name]
-            if not cfg["api_key"]:
-                last_error = RuntimeError(f"{name} 模型缺少 API Key")
-                continue
-            try:
-                client = _build_client(cfg)
-                stream = await client.chat.completions.create(
-                    model=cfg["model"],
-                    messages=messages,
-                    stream=True,
-                    temperature=0.1,
-                    max_tokens=max_tokens,
-                )
-                full = ""
-                async for chunk in stream:
-                    delta = chunk.choices[0].delta.content
-                    if delta:
-                        full += delta
-                return full
-            except Exception as e:
-                last_error = e
-                continue
-
-        raise BizException(3001, f"AI服务调用失败: {last_error}")
+        try:
+            return await llm_chat_completion(
+                messages, scene=scene, max_tokens=max_tokens
+            )
+        except RuntimeError as e:
+            raise BizException(3001, f"AI服务调用失败: {e}")
 
     async def generate_outline(
         self,
@@ -90,7 +72,17 @@ class PPTService:
         retrieved_docs = retriever.retrieve(query=theme, top_k=3)
 
         # 长文生成（max_tokens=4096，容纳完整大纲 JSON）
-        full_response = await self._llm_generate(prompt, retrieved_docs, max_tokens=4096)
+        # F10 缓存：相同 prompt 命中 Redis 直接复用，避免重复计费
+        from app.services.llm_service import get_llm_cache, set_llm_cache
+
+        cached = await get_llm_cache("ppt_outline", prompt)
+        if cached:
+            full_response = cached
+        else:
+            full_response = await self._llm_generate(
+                prompt, retrieved_docs, max_tokens=4096, scene="ppt_outline"
+            )
+            await set_llm_cache("ppt_outline", prompt, full_response)
 
         # 解析JSON并校验结构（LLM 可能返回纯 JSON 或 ```json 代码块包裹，做容错提取）
         outline_data = self._extract_json(full_response)
@@ -357,7 +349,9 @@ PPT标题：{outline_title}
         retrieved_docs = retriever.retrieve(query=query, top_k=2)
 
         # 长文生成（单页详细内容）
-        full_response = await self._llm_generate(prompt, retrieved_docs, max_tokens=2048)
+        full_response = await self._llm_generate(
+            prompt, retrieved_docs, max_tokens=2048, scene="ppt_content"
+        )
 
         return full_response.strip()
     

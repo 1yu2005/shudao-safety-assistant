@@ -4,14 +4,9 @@ LLM 编排服务 — System Prompt 构建、多轮上下文压缩、双模型容
 职责：
 1. 构建安全助手 System Prompt（角色职责 + 引用约束 + 回答格式）
 2. 组装 messages：System + 最近 5 轮历史 + 带检索资料的用户消息
-3. 双模型容灾：主模型 qwen-plus 失败自动切备模型 qwen-flash
-4. 流式生成：AsyncOpenAI + stream=True，逐 token yield 供 SSE 推送
+3. 流式生成：委托 llm_service.llm_stream（F10 统一封装，含双模型容灾 + 成本记录）
 """
 from typing import AsyncGenerator
-
-from openai import AsyncOpenAI
-
-from app.core.config import settings
 
 # ---------- System Prompt ----------
 SYSTEM_PROMPT = """你是「蜀道安全助手」，一名安全生产领域的专业问答助手。
@@ -61,52 +56,14 @@ def format_retrieved_docs(docs: list[dict]) -> str:
     return "\n\n".join(lines)
 
 
-# ---------- 双模型容灾与流式生成 ----------
-# 主备模型配置：key 与 base_url 均从 settings（.env）读取。
-# 主模型 qwen-plus（DashScope），备用模型 qwen-flash（aigc-api 聚合端点）。
-# 两个端点均为 OpenAI 兼容，base_url 均不以 /chat/completions 结尾。
-MODELS = {
-    "primary": {
-        "model": settings.LLM_MODEL,          # qwen-plus（通义千问主模型）
-        "api_key": settings.DASHSCOPE_API_KEY,
-        "base_url": settings.DASHSCOPE_BASE_URL,
-    },
-    "fallback": {
-        "model": settings.LLM_BACKUP_MODEL,   # qwen-flash（通义千问备用模型）
-        "api_key": settings.QWEN_FLASH_API_KEY,
-        "base_url": settings.QWEN_FLASH_BASE_URL,
-    },
-}
+# ---------- 流式生成（F10：统一走 llm_service，含容灾/用量记录） ----------
+async def stream_chat(messages: list[dict], user_id: int | None = None) -> AsyncGenerator[str, None]:
+    """异步流式生成（F10 统一入口，委托 llm_service.llm_stream）。
 
+    主模型失败自动切换备模型（主备容灾逻辑已收敛到 llm_service），
+    流结束后由 llm_service 记录 token 用量与成本（LlmCallLog）。
+    """
+    from app.services.llm_service import llm_stream
 
-def _build_client(cfg: dict) -> AsyncOpenAI:
-    return AsyncOpenAI(api_key=cfg["api_key"], base_url=cfg["base_url"])
-
-
-async def stream_chat(messages: list[dict]) -> AsyncGenerator[str, None]:
-    """异步流式生成，主模型失败自动切换备模型。
-    类比：主车道堵了自动切换备用车道，不让对话中断。"""
-    last_error = None
-    for name in ("primary", "fallback"):
-        cfg = MODELS[name]
-        if not cfg["api_key"]:
-            last_error = RuntimeError(f"{name} 模型缺少 API Key")
-            continue
-        try:
-            client = _build_client(cfg)
-            stream = await client.chat.completions.create(
-                model=cfg["model"],
-                messages=messages,
-                stream=True,
-                temperature=0.1,     # 低温度，保证专业回答稳定、少发散
-                max_tokens=1024,
-            )
-            async for chunk in stream:
-                delta = chunk.choices[0].delta.content
-                if delta:
-                    yield delta      # 逐 token 产出，供 SSE 推送
-            return                   # 主模型成功，直接结束
-        except Exception as e:
-            last_error = e           # 记录异常，尝试备模型
-            continue
-    raise RuntimeError(f"主备模型均调用失败: {last_error}")
+    async for token in llm_stream(messages, scene="chat", user_id=user_id):
+        yield token

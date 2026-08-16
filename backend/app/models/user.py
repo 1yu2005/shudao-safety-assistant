@@ -26,6 +26,7 @@ class User(Base):
         String(20),
         nullable=False,
         default="employee",
+        index=True,  # F9：按角色筛选（管理列表/权限统计）
         comment="角色：admin/safety_officer/employee",
     )
     department: Mapped[Optional[str]] = mapped_column(

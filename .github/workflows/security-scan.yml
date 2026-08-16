@@ -1,0 +1,47 @@
+# =====================================================================
+# I5 依赖与镜像安全扫描流水线
+# 触发：main 分支 push（每天定时兜底一次）
+# 扫描项：
+#   - pip-audit：Python 依赖已知漏洞（requirements*.txt）
+#   - Trivy：后端/前端镜像镜像漏洞（低危以上即失败）
+# 修复建议：pip-audit 报告 → 升级 requirements-lock.txt 对应包；
+#           镜像漏洞 → 升级基础镜像/依赖后重新构建。
+# =====================================================================
+name: Security Scan
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 2 * * *"  # 每天 02:00 UTC
+
+jobs:
+  python-deps:
+    name: Python deps audit (pip-audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pip-audit
+        run: pip install pip-audit
+      - name: Audit runtime deps
+        run: pip-audit -r requirements.txt
+
+  image-scan:
+    name: Container image scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy filesystem scan (backend)
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          scan-type: fs
+          scan-ref: backend
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true

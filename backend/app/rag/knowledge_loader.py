@@ -4,13 +4,14 @@
 - 支持 --rebuild 参数一键重建索引
 """
 
-import os
-import glob
 import argparse
+import glob
+import os
 import re
-from typing import List, Dict
-from pypdf import PdfReader
+from typing import Dict, List
+
 from langchain.text_splitter import RecursiveCharacterTextSplitter
+from pypdf import PdfReader
 
 from app.rag import get_embedding_model
 from app.rag.vector_store import vector_store

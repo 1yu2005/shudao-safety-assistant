@@ -1,10 +1,10 @@
 """PPT相关的Pydantic Schema定义"""
 
 import re
-from typing import List, Optional
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import List, Optional
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # 模板标识白名单字符（内置模板 business_blue 等、管理员上传的 slug 化模板均符合），
 # 防止非法值携带路径穿越字符进入模板文件查找逻辑。

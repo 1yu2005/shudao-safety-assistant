@@ -2,7 +2,6 @@
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-
 # ---------- 请求 Schema ----------
 
 class RegisterRequest(BaseModel):
@@ -57,6 +56,23 @@ class LoginRequest(BaseModel):
         max_length=128,
         description="明文密码",
     )
+
+
+# ---------- 双令牌（D2） ----------
+
+class RefreshRequest(BaseModel):
+    """刷新令牌请求（D2）：携带 refresh token 换取新的 access+refresh 对。"""
+    refresh_token: str = Field(
+        ...,
+        min_length=16,
+        max_length=2048,
+        description="Refresh Token（登录/刷新时返回）",
+    )
+
+
+class LogoutRequest(BaseModel):
+    """登出请求（D2）：可选携带 refresh_token，服务端一并撤销其活跃列表。"""
+    refresh_token: str | None = Field(default=None, max_length=2048, description="Refresh Token（可选）")
 
 
 # ---------- 忘记/重置密码（B2） ----------
@@ -126,8 +142,14 @@ class AdminUserUpdateRequest(BaseModel):
 
 
 class AdminChangeRoleRequest(BaseModel):
-    """管理员赋予/降级用户角色（C2）。"""
+    """管理员赋予/降级用户角色（C2，D3 敏感操作需二次校验）。"""
     role: str = Field(..., description="目标角色：employee/safety_officer/admin")
+    verification_password: str = Field(
+        ...,
+        min_length=6,
+        max_length=128,
+        description="操作人登录密码（敏感操作二次校验，D3）",
+    )
 
     @field_validator("role")
     @classmethod
@@ -135,6 +157,16 @@ class AdminChangeRoleRequest(BaseModel):
         if v not in ("employee", "safety_officer", "admin"):
             raise ValueError("role 必须是 employee、safety_officer 或 admin")
         return v
+
+
+class DisableUserRequest(BaseModel):
+    """管理员禁用账号请求（D3 敏感操作需二次校验）。"""
+    verification_password: str = Field(
+        ...,
+        min_length=6,
+        max_length=128,
+        description="操作人登录密码（敏感操作二次校验，D3）",
+    )
 
 
 class RejectUserRequest(BaseModel):
@@ -159,10 +191,11 @@ class UserInfo(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    """登录/注册成功后的 Token 响应。"""
+    """登录/注册/刷新成功后的 Token 响应（D2：access + refresh 双令牌）。"""
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
-    expires_in: int  # 秒数
+    expires_in: int  # access 有效期（秒）
     user: UserInfo
 
 

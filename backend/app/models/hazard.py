@@ -13,7 +13,7 @@ JSON 字段使用 mapped_column("JSON")，关系声明使用字符串外键引�
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import String, Text, ForeignKey, func, Index, JSON
+from sqlalchemy import JSON, ForeignKey, Index, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -74,6 +74,7 @@ class Hazard(Base):
 
     __table_args__ = (
         Index("idx_hazards_status_level", "status", "level"),
+        Index("idx_hazards_status_created", "status", "created_at"),  # F9：列表按状态过滤 + 时间倒序
     )
 
 

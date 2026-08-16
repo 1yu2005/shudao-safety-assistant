@@ -13,15 +13,15 @@ from app.core.deps import get_current_user
 from app.core.response import success_response
 from app.models.user import User
 from app.schemas.hazard import (
-    HazardCreate,
-    HazardResponse,
-    HazardListQuery,
     HazardAssignRequest,
-    RectificationSubmitRequest,
+    HazardCreate,
+    HazardListQuery,
+    HazardResponse,
     RectificationResponse,
+    RectificationSubmitRequest,
     ReviewSubmitRequest,
 )
-from app.services.hazard_service import get_hazard_service, HazardService
+from app.services.hazard_service import HazardService, get_hazard_service
 
 router = APIRouter()
 

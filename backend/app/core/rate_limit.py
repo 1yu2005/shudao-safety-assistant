@@ -7,7 +7,7 @@ API 限流（D6）— 基于 Redis 的固定窗口计数器依赖。
   （用户无 token 时降级为纯 IP）；
 - 命中限制返回 429，前端 request.ts 已兜底「操作过于频繁」提示。
 """
-from fastapi import Depends, Request
+from fastapi import Request
 
 from app.core.config import settings
 from app.core.redis import get_redis

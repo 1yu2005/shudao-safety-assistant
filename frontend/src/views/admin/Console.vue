@@ -6,11 +6,14 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getDashboardStats } from '@/api/admin'
+import { getDashboardStats, getLlmCosts } from '@/api/admin'
 import type { DashboardStats } from '@/api/admin'
 
 const stats = ref<DashboardStats | null>(null)
 const loading = ref(false)
+
+// F10：LLM 成本看板（近 7 天）
+const llmCosts = ref<any>(null)
 
 const statusLabels: Record<string, string> = {
   pending: '待处理',
@@ -20,6 +23,13 @@ const statusLabels: Record<string, string> = {
   rejected: '已驳回',
 }
 
+const sceneLabels: Record<string, string> = {
+  chat: 'AI 对话',
+  ppt_outline: 'PPT 大纲',
+  ppt_content: 'PPT 内容',
+  vlm: '图像识别',
+}
+
 onMounted(load)
 
 async function load() {
@@ -27,6 +37,12 @@ async function load() {
   try {
     const res = await getDashboardStats()
     stats.value = res.data
+    try {
+      const costRes = await getLlmCosts(7)
+      llmCosts.value = costRes.data
+    } catch {
+      // 成本统计接口异常不阻塞控制台整体展示
+    }
   } catch (e: any) {
     ElMessage.error('加载统计数据失败：' + e.message)
   } finally {
@@ -107,6 +123,40 @@ function trendBarHeight(count: number, max: number): string {
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- F10：LLM 成本与调用量看板 -->
+    <el-row :gutter="16" style="margin-top: 16px">
+      <el-col :span="24">
+        <el-card header="LLM 调用成本（近 7 天）">
+          <template v-if="llmCosts">
+            <div class="cost-summary">
+              <div class="cost-item">
+                <div class="cost-value">¥{{ llmCosts.total.cost.toFixed(4) }}</div>
+                <div class="cost-label">总成本</div>
+              </div>
+              <div class="cost-item">
+                <div class="cost-value">{{ llmCosts.total.calls }}</div>
+                <div class="cost-label">调用次数</div>
+              </div>
+              <div class="cost-item">
+                <div class="cost-value">{{ llmCosts.total.prompt_tokens + llmCosts.total.completion_tokens }}</div>
+                <div class="cost-label">总 Token</div>
+              </div>
+            </div>
+            <el-table :data="llmCosts.by_scene" size="small" style="margin-top: 8px">
+              <el-table-column label="场景">
+                <template #default="{ row }">{{ sceneLabels[row.scene] || row.scene }}</template>
+              </el-table-column>
+              <el-table-column label="调用次数" prop="calls" align="right" />
+              <el-table-column label="成本（元）" align="right">
+                <template #default="{ row }">{{ row.cost.toFixed(4) }}</template>
+              </el-table-column>
+            </el-table>
+          </template>
+          <el-empty v-else description="暂无成本数据（LLM 调用日志表为空）" />
+        </el-card>
+      </el-col>
+    </el-row>
   </div>
 </template>
 
@@ -160,5 +210,23 @@ function trendBarHeight(count: number, max: number): string {
   margin-top: 6px;
   color: #999;
   font-size: 12px;
+}
+.cost-summary {
+  display: flex;
+  gap: 32px;
+  padding: 8px 0;
+}
+.cost-item {
+  text-align: center;
+}
+.cost-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: #409eff;
+}
+.cost-label {
+  color: #999;
+  font-size: 12px;
+  margin-top: 2px;
 }
 </style>

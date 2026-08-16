@@ -1,0 +1,21 @@
+# ruff 配置（I1 代码质量门禁使用）
+# 安装：pip install -r requirements-dev.txt
+# 本地检查：ruff check app scripts tests
+# 本地格式化：ruff format app scripts tests
+[tool.ruff]
+# Python 版本（与项目运行时一致）
+target-version = "py310"
+# 行宽（与既有代码风格保持一致）
+line-length = 100
+exclude = ["alembic", "migrations"]
+
+[tool.ruff.lint]
+# 门禁只拦截必须修的类别：
+#   F  Pyflakes（未使用导入/变量、未定义名）
+#   E9 运行时错误（语法/缩进/冲突）
+#   I  import 排序（isort）
+# 风格类（E/W/C）与文档类（D）暂不强制，避免历史代码大面积告警淹没有效信号
+select = ["F", "E9", "I"]
+
+[tool.ruff.format]
+quote-style = "double"

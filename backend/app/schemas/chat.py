@@ -9,7 +9,7 @@ AI 对话 Pydantic Schema 定义。
 支持从 SQLAlchemy ORM 对象直接序列化。
 """
 from datetime import datetime
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 

@@ -18,6 +18,14 @@ class Settings(BaseSettings):
     APP_VERSION: str = "0.1.0"  # 应用版本（Swagger / 健康检查返回）
     DEBUG: bool = True  # 调试模式：开启时打印 SQL 日志
     LOG_LEVEL: str = "INFO"
+    # F2 结构化日志：text=人读文本；json=JSON 行（适合对接采集系统，如 filebeat/loki）
+    LOG_FORMAT: str = "text"
+    # F4 日志保留周期：文件日志按此天数滚动清理（loguru retention 语法，如 "14 days"）
+    LOG_RETENTION_DAYS: int = 14
+    # F4 日志滚动时机：按天滚动（保留周期为 0 时禁用文件日志）
+    LOG_ROTATION_TIME: str = "00:00"
+    # F3 指标导出：是否注册 Prometheus /metrics 端点
+    METRICS_ENABLED: bool = True
     # CORS 允许来源（D7 生产限制）：逗号分隔的域名白名单。
     # 开发默认 localhost:5173（Vite）；生产环境通过 .env / docker-compose 覆盖为真实前端域名。
     # 注意：后端使用 Bearer Token 而非 Cookie，allow_credentials 恒为 False，
@@ -27,13 +35,19 @@ class Settings(BaseSettings):
     # ---------- 数据库 ----------
     DATABASE_URL: str = ""  # 异步连接串（asyncmy 驱动），格式 mysql+asyncmy://user:pwd@host:port/db?charset=utf8mb4
     DATABASE_URL_SYNC: str = ""  # 同步连接串（pymysql 驱动），仅供 Alembic 迁移使用
-    REDIS_URL: str = "redis://localhost:6379/0"  # Redis 连接地址（登出 Token 黑名单存储）
+    REDIS_URL: str = "redis://localhost:6379/0"  # Redis 连接地址（登出 Token 黑名单/限流/缓存存储）
+    # F9 连接池：SQLAlchemy async 引擎 pool_size / max_overflow
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
 
     # ---------- JWT 认证 ----------
     # 兼容 Day1 已使用的 JWT_SECRET，同时在代码中统一使用 JWT_SECRET_KEY。
     JWT_SECRET_KEY: str = Field("", validation_alias=AliasChoices("JWT_SECRET_KEY", "JWT_SECRET"))
     JWT_ALGORITHM: str = "HS256"  # JWT 签名算法
-    JWT_EXPIRE_HOURS: int = 24  # Token 有效期（小时），登录响应中的 expires_in 由它计算
+    JWT_EXPIRE_HOURS: int = 24  # 兼容旧配置：等效 ACCESS_TOKEN_EXPIRE_MINUTES=1440（新配置优先）
+    # D2 双令牌结构：access 短时（默认 2 小时）高频校验；refresh 长时（默认 7 天）仅用于换取新 access。
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # ---------- 登录安全（D1 防暴力破解） ----------
     LOGIN_FAIL_MAX_ATTEMPTS: int = 5  # 登录失败次数阈值，达到后临时锁定
@@ -111,6 +125,18 @@ class Settings(BaseSettings):
     RETENTION_CHAT_MESSAGES_DAYS: int = 180  # AI 对话消息保留天数
     RETENTION_PPT_FILES_DAYS: int = 180  # PPT 文件与项目保留天数
     RETENTION_NOTIFICATIONS_DAYS: int = 90  # 消息通知保留天数
+    RETENTION_LLM_LOGS_DAYS: int = 180  # LLM 调用日志保留天数（F10，成本统计窗口上限）
+
+    # ---------- F10 AI 成本与配额 ----------
+    LLM_LOG_ENABLED: bool = True  # 是否记录 LLM 调用日志（LlmCallLog 表，用于成本统计）
+    LLM_TIMEOUT_SECONDS: int = 120  # LLM 调用超时（秒）
+    LLM_CACHE_TTL_SECONDS: int = 300  # 大纲生成缓存有效期（秒），相同 prompt 直接命中缓存省成本
+    # 计费单价（元 / 千 token），默认 qwen-plus 官方价：输入 0.0008、输出 0.002
+    LLM_PRICE_PROMPT_PER_1K: float = 0.0008
+    LLM_PRICE_COMPLETION_PER_1K: float = 0.002
+
+    # ---------- F11 自动化备份 ----------
+    BACKUP_DIR: str = "backups"  # 备份输出目录（数据库 dump + 文件快照）
 
 
 settings = Settings()

@@ -17,10 +17,10 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core.response import success_response, BizException
+from app.core.response import BizException, success_response
+from app.models.chat import ChatSession
 from app.models.user import User
-from app.models.chat import ChatSession, ChatMessage
-from app.schemas.chat import SessionOut, SessionListItem, MessageOut, RenameSessionIn
+from app.schemas.chat import MessageOut, RenameSessionIn, SessionListItem, SessionOut
 
 router = APIRouter(prefix="/ai/sessions", tags=["AI会话"])
 

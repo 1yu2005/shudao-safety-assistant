@@ -5,12 +5,11 @@ Milvus Lite 向量库封装（pymilvus MilvusClient 接口）
 - 支持 IVF_FLAT 索引 + COSINE 度量
 """
 
+import os
 from typing import List
 
-from pymilvus import MilvusClient, DataType, CollectionSchema, FieldSchema
+from pymilvus import CollectionSchema, DataType, FieldSchema, MilvusClient
 from pymilvus.milvus_client.index import IndexParams
-
-import os
 
 # 使用绝对路径，避免不同工作目录导致指向不同数据库文件
 MILVUS_URI = os.path.join(os.path.dirname(__file__), "..", "..", "milvus_data.db")

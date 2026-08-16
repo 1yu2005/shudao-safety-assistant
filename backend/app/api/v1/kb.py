@@ -13,9 +13,9 @@ import asyncio
 import os
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, UploadFile, Query
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from loguru import logger
-from sqlalchemy import select, func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import async_session, get_db
@@ -23,9 +23,9 @@ from app.core.deps import require_role
 from app.core.response import BizException, success_response
 from app.models.knowledge_document import KnowledgeDocument
 from app.models.user import User
-from app.schemas.kb import KnowledgeDocumentOut, KnowledgeDocumentListResponse
-from app.services.kb_service import rebuild_index
 from app.rag.knowledge_loader import classify_doc_type
+from app.schemas.kb import KnowledgeDocumentListResponse, KnowledgeDocumentOut
+from app.services.kb_service import rebuild_index
 
 router = APIRouter()
 

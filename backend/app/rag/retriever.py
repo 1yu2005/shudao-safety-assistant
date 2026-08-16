@@ -6,8 +6,9 @@
 - 阈值过滤：score >= 0.3
 """
 
+from typing import Dict, List
+
 import jieba
-from typing import List, Dict
 from rank_bm25 import BM25Okapi
 
 from app.rag import get_embedding_model, get_reranker_model

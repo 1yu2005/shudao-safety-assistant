@@ -5,7 +5,7 @@ BGE Reranker 模型封装
 - 全局单例，供检索流水线使用
 """
 
-from typing import List, Dict
+from typing import Dict, List
 
 from sentence_transformers import CrossEncoder
 

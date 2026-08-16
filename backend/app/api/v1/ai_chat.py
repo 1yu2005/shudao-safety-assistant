@@ -14,6 +14,7 @@ SSE 协议：
 - 会话/消息归属校验，越权返回 404（不泄露存在性）
 """
 import json
+
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from loguru import logger
@@ -25,12 +26,12 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.rate_limit import rate_limiter
-from app.core.response import success_response, BizException
+from app.core.response import BizException, success_response
+from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
-from app.models.chat import ChatSession, ChatMessage
-from app.schemas.chat import ChatMessageIn, FeedbackIn
 from app.rag.retriever import retriever
-from app.services.chat_service import stream_chat, build_messages, DISCLAIMER
+from app.schemas.chat import ChatMessageIn, FeedbackIn
+from app.services.chat_service import DISCLAIMER, build_messages, stream_chat
 
 router = APIRouter(prefix="/ai", tags=["AI对话"])
 
@@ -83,7 +84,7 @@ async def chat(session_id: int, body: ChatMessageIn, db: AsyncSession = Depends(
 
             # 2. 流式产出 token
             collected = []
-            async for token in stream_chat(messages):
+            async for token in stream_chat(messages, user_id=user.id):
                 collected.append(token)
                 yield _sse("token", {"content": token})
 
@@ -100,7 +101,7 @@ async def chat(session_id: int, body: ChatMessageIn, db: AsyncSession = Depends(
             await db.refresh(asst_msg)
 
             yield _sse("done", {"message_id": asst_msg.id, "sources": sources})
-        except Exception as e:
+        except Exception:
             # D8：SSE error 事件只下发可行动提示，不泄露内部错误细节（日志保留完整堆栈）
             logger.exception("AI 对话流式生成失败 session_id={}", session.id)
             yield _sse("error", {"message": "AI 服务暂时不可用，请稍后重试"})

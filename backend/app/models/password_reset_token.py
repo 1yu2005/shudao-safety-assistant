@@ -4,9 +4,8 @@
 有效期由 expires_at 控制，使用后标记 used 防止重放。
 """
 from datetime import datetime
-from typing import Optional
 
-from sqlalchemy import String, Integer, ForeignKey, func, Boolean, DateTime
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base

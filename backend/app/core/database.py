@@ -7,11 +7,11 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import settings
 
-# 异步引擎：池大小 5、最大溢出 10；DEBUG 开启时打印 SQL（来自 .env）
+# 异步引擎：池大小/最大溢出来自配置（F9），DEBUG 开启时打印 SQL（来自 .env）
 engine = create_async_engine(
     settings.DATABASE_URL,
-    pool_size=5,
-    max_overflow=10,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
     echo=settings.DEBUG,
 )
 
@@ -37,7 +37,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 async def init_db():
     """应用启动时初始化数据库连接（仅验证连接可用）。"""
-    async with engine.begin() as conn:
+    async with engine.begin():
         pass  # 连接测试
 
 

@@ -18,35 +18,53 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core.config import settings
 from app.core.log_masking import mask_sensitive_fields
 from app.core.response import BizException
+from app.core.trace import get_trace_id_or_dash, new_trace_id, reset_trace_id, set_trace_id
 
-# ---------- 日志配置 ----------
+
+# ---------- 日志配置（F2/F4） ----------
 # H1：日志输出前统一脱敏（location/phone/email 等敏感字段），不出现明文
+# F2：trace_id 注入每条日志（text 格式展示前缀，json 格式写入 extra）
 def _mask_log_record(record) -> None:
     record["message"] = mask_sensitive_fields(record["message"])
+    record["extra"]["trace_id"] = get_trace_id_or_dash()
 
 
 logger.remove()
 logger.configure(patcher=_mask_log_record)
-logger.add(
-    sys.stdout,
-    colorize=True,
-    format=(
-        "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
-        "<level>{level: <8}</level> | "
-        "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
-        "<level>{message}</level>"
-    ),
-)
 
-# 确保 logs/ 目录存在后添加文件日志（基于 __file__ 定位，避免 cwd 不同导致日志写到别处）
+# 控制台：text 彩色 / json 结构化（serialize=True 输出 JSON 行，可对接采集系统）
+if settings.LOG_FORMAT == "json":
+    logger.add(
+        sys.stdout,
+        serialize=True,
+        format="{message}",
+        level=settings.LOG_LEVEL,
+    )
+else:
+    logger.add(
+        sys.stdout,
+        colorize=True,
+        format=(
+            "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
+            "<level>{level: <8}</level> | "
+            "<cyan>{extra[trace_id]}</cyan> | "
+            "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
+            "<level>{message}</level>"
+        ),
+        level=settings.LOG_LEVEL,
+    )
+
+# F4：文件日志保留周期可配置（LOG_RETENTION_DAYS）；0 表示不落盘（仅控制台）
 LOG_DIR = os.path.join(os.path.dirname(__file__), "..", "logs")
-os.makedirs(LOG_DIR, exist_ok=True)
-logger.add(
-    os.path.join(LOG_DIR, "app.log"),
-    rotation="00:00",
-    retention="7 days",
-    encoding="utf-8",
-)
+if settings.LOG_RETENTION_DAYS > 0:
+    os.makedirs(LOG_DIR, exist_ok=True)
+    logger.add(
+        os.path.join(LOG_DIR, "app.log"),
+        rotation=settings.LOG_ROTATION_TIME,
+        retention=f"{settings.LOG_RETENTION_DAYS} days",
+        encoding="utf-8",
+        serialize=(settings.LOG_FORMAT == "json"),
+    )
 
 
 # ---------- 应用工厂 ----------
@@ -70,6 +88,24 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
         expose_headers=["Content-Disposition"],
     )
+
+    # F2：trace_id 中间件——每个请求生成唯一追踪号，透出响应头并注入日志上下文
+    @app.middleware("http")
+    async def add_trace_id(request: Request, call_next):
+        trace_id = new_trace_id()
+        set_trace_id(trace_id)
+        try:
+            response = await call_next(request)
+            response.headers["X-Trace-Id"] = trace_id
+            return response
+        finally:
+            reset_trace_id()
+
+    # F3：Prometheus HTTP 指标中间件（受 METRICS_ENABLED 控制）
+    if settings.METRICS_ENABLED:
+        from app.core.metrics import MetricsMiddleware
+
+        app.add_middleware(MetricsMiddleware)
 
     # H4：安全响应头（CSP/点击劫持/MIME 嗅探/Referrer 策略）。
     # /docs /redoc 为 Swagger 静态页面（依赖 CDN 脚本），排除在 CSP 之外以免破坏。
@@ -175,10 +211,34 @@ def create_app() -> FastAPI:
 
     # ---------- 路由注册 ----------
     from app.api.v1 import (
-        auth, upload, hazards, users, recognition, ai_session, ai_chat,
-        ppt, hazard_stats, admin, health, notifications, kb,
+        admin,
+        ai_chat,
+        ai_session,
+        auth,
+        hazard_stats,
+        hazards,
+        health,
+        kb,
+        notifications,
+        ppt,
+        recognition,
+        upload,
+        users,
     )
     app.include_router(health.router, prefix="/api/v1", tags=["健康检查"])
+    # F3：Prometheus 指标端点（无需鉴权，供采集器拉取；拉取端点不参与限流/指标统计）
+    if settings.METRICS_ENABLED:
+        from fastapi import APIRouter
+
+        from app.core.metrics import metrics_response
+
+        metrics_router = APIRouter(tags=["监控指标"])
+
+        @metrics_router.get("/metrics", include_in_schema=False)
+        async def metrics_endpoint():
+            return metrics_response()
+
+        app.include_router(metrics_router)
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["认证"])
     app.include_router(upload.router, prefix="/api/v1/upload", tags=["文件上传"])
     # 统计路由必须先于 hazards 注册：hazards 含动态段 /{hazard_id}，后注册者匹配靠前，
@@ -214,8 +274,8 @@ def create_app() -> FastAPI:
         # 放在 startup 事件中同步执行，服务就绪前必须完成
         try:
             from app.rag.knowledge_loader import load_documents
-            from app.rag.vector_store import vector_store
             from app.rag.retriever import retriever
+            from app.rag.vector_store import vector_store
 
             chunks = load_documents()
             retriever.chunks = chunks

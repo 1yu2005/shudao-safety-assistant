@@ -54,19 +54,43 @@ docker compose -f docker/docker-compose.yml exec backend python -m app.rag.knowl
 
 **首次启动时序**：mysql 容器执行 `database/schema.sql` 建表 + `init_data.sql` 种子数据（仅空数据卷首启）→ backend 入口脚本检测 `alembic_version` 不存在时 `stamp head` 再 `upgrade head`（幂等）→ 加载 BGE 模型（1-2 分钟）→ healthcheck 通过。
 
-## 四、数据备份
+## 四、数据备份（F11）
 
 ```powershell
-# MySQL 备份（定时任务建议 crontab 每日执行）
+# 方式一：脚本备份（推荐，含保留份数清理；在 backend/ 目录执行）
+python -m scripts.backup_database --keep 14    # MySQL 全量 dump（gzip），输出 backups/db/
+python -m scripts.backup_files --keep 14       # 上传目录 + PPT 产物 + 模板快照，输出 backups/files/
+
+# 方式二：容器内直接备份（快速手动兜底）
 docker exec shudao-mysql mysqldump -uroot -p$MYSQL_ROOT_PASSWORD shudao_safety > backup_$(Get-Date -Format yyyyMMdd).sql
 
 # Milvus Lite（知识库索引，单目录，直接复制即可）
 Copy-Item backend\milvus_data.db backup\ -Recurse
 ```
 
-恢复：`docker exec -i shudao-mysql mysql -uroot -p$MYSQL_ROOT_PASSWORD shudao_safety < backup.sql`
+恢复：
+- MySQL：`gunzip < backups/db/<db>_<时间戳>.sql.gz | mysql -h<host> -u<user> -p <db>`
+- 文件：`tar -xzf backups/files/files_<时间戳>.tar.gz`
 
-## 五、故障排查
+**定时建议（Linux crontab，每日 02:00）**：
+```cron
+0 2 * * * cd /opt/shudao/backend && python -m scripts.backup_database --keep 14 >> logs/backup.log 2>&1
+10 2 * * * cd /opt/shudao/backend && python -m scripts.backup_files --keep 14 >> logs/backup.log 2>&1
+```
+
+## 五、CI/CD（I1~I5，GitHub Actions）
+
+| 流水线 | 触发 | 内容 |
+| --- | --- | --- |
+| `.github/workflows/quality-gate.yml`（I1） | push/PR main | 后端 ruff（F/E9/I）+ mypy（非阻塞）+ 前端 vue-tsc 构建 |
+| `.github/workflows/test.yml`（I2） | push/PR main | pytest + 覆盖率（MySQL 服务容器）+ 前端构建冒烟 |
+| `.github/workflows/build-image.yml`（I3） | main / v* tag | Buildx 构建并推送 backend/frontend 镜像（latest / 语义化 tag） |
+| `.github/workflows/deploy.yml`（I4） | 手动 | SSH 上传渲染后的 `docker/docker-compose.prod.yml` → 滚动重启 → 健康检查，失败自动回滚 |
+| `.github/workflows/security-scan.yml`（I5） | main / 每日定时 | pip-audit 依赖漏洞 + Trivy 镜像扫描（HIGH/CRITICAL） |
+
+需要配置的仓库 Secrets：`DOCKERHUB_USERNAME / DOCKERHUB_TOKEN`（I3）、`DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY / DEPLOY_PATH`（I4）。
+
+## 六、故障排查
 
 | 现象 | 可能原因 | 排查 |
 | --- | --- | --- |
@@ -79,8 +103,11 @@ Copy-Item backend\milvus_data.db backup\ -Recurse
 | 模型加载超时 | 首次加载 BGE | healthcheck `start_period` 60s，观察 logs |
 | torch 安装失败 | cu128 索引未生效 | 确认 Dockerfile `--extra-index-url` 与 requirements 匹配 |
 | 上传图片 404 | /uploads 未代理 | 检查 frontend/nginx.conf 的 /uploads location |
+| /metrics 404 | METRICS_ENABLED 未开 | .env 置 `METRICS_ENABLED=true` 后重启 backend |
+| 登录后 2 小时即失效 | access 过期（D2） | 正常现象：refresh 自动续期；`ACCESS_TOKEN_EXPIRE_MINUTES` 可调 |
+| 接口 429 | 限流触发（D6） | 检查 REDIS_URL 连通性；调整对应 `RATE_LIMIT_*` 配置 |
 
-## 六、常用命令
+## 七、常用命令
 
 ```powershell
 # 停止（保留数据卷）

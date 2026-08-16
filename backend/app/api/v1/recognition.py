@@ -35,7 +35,7 @@ async def detect_hazard(
     """
     # 1. 文件校验（与 /upload/image 一致的校验链）
     if file.content_type not in _ALLOWED_TYPES:
-        raise BizException(code=2003, message=f"仅支持 JPEG/PNG/GIF/WEBP 图片")
+        raise BizException(code=2003, message="仅支持 JPEG/PNG/GIF/WEBP 图片")
     content = await file.read()
     if not content:
         raise BizException(code=2002, message="上传文件为空")
