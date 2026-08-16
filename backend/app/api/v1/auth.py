@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.metrics import online_users_gauge
 from app.core.rate_limit import rate_limiter
 from app.core.redis import get_redis
 from app.core.response import BizException, success_response
@@ -30,7 +31,6 @@ from app.schemas.auth import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
     LoginRequest,
-    LogoutRequest,
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
@@ -62,7 +62,6 @@ async def _issue_token_pair(user_id: int, db: AsyncSession) -> dict:
     await pipe.execute()
 
     # F3：同步在线用户数指标（登录/刷新时更新）
-    from app.core.metrics import online_users_gauge
     online_users_gauge.set(await redis.scard(ONLINE_USERS_KEY))
 
     return {
@@ -230,13 +229,14 @@ async def refresh(
 
 @router.post("/logout")
 async def logout(
-    req: LogoutRequest,
     request: Request,
     current_user: User = Depends(get_current_user),
 ):
     # F8/D2：撤销 access（按 jti 拉黑到其自然过期）+ 撤销该用户全部 refresh + 移出在线集合
     auth_header = request.headers.get("Authorization", "")
-    token = auth_header.replace("Bearer ", "")
+    scheme, _, token = auth_header.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise BizException(code=1002, message="未授权", http_status=401)
     redis = get_redis()
 
     # 1. access token 拉黑（TTL = 剩余有效期，防重放）
@@ -251,13 +251,11 @@ async def logout(
 
     # 2. 撤销该用户全部活跃 refresh（D2：登出即全部失效，不依赖前端是否回传）
     refresh_key = _refresh_set_key(current_user.id)
-    deleted = await redis.delete(refresh_key)
+    await redis.delete(refresh_key)
 
-    # 3. 移出在线集合并同步指标
+    # 3. 移出在线集合并同步指标（无条件更新，避免 refresh 集合已过期时指标虚高）
     await redis.srem(ONLINE_USERS_KEY, str(current_user.id))
-    if deleted:
-        from app.core.metrics import online_users_gauge
-        online_users_gauge.set(await redis.scard(ONLINE_USERS_KEY))
+    online_users_gauge.set(await redis.scard(ONLINE_USERS_KEY))
 
     return success_response(data=None, message="已登出")
 

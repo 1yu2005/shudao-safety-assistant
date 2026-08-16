@@ -2,7 +2,7 @@
 AI 对话 Pydantic Schema 定义。
 
 包含：
-- 请求 Schema：MessageCreate
+- 请求 Schema：RenameSessionIn / ChatMessageIn / RegenerateIn / FeedbackIn
 - 响应 Schema：SessionListItem / SessionOut / MessageOut
 
 所有响应 Schema 使用 model_config = {"from_attributes": True}，
@@ -12,19 +12,6 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
-
-
-class MessageCreate(BaseModel):
-    """发送消息请求 Schema（assistant 消息由服务端构造，无需前端传）。"""
-    content: str = Field(..., min_length=1, max_length=8000, description="消息正文")
-    sources: Optional[List[Dict[str, Any]]] = Field(
-        None, description="引用来源（条文/文档片段），用户消息通常不带"
-    )
-
-    @field_validator("content")
-    @classmethod
-    def content_strip(cls, v: str) -> str:
-        return v.strip()
 
 
 class MessageOut(BaseModel):

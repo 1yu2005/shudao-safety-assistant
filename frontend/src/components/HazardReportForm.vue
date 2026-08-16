@@ -126,13 +126,12 @@ const form = reactive({
 
 // 上传组件文件列表（用于显示缩略图）
 const fileList = ref<UploadUserFile[]>([])
+// 识别检测项（仅保留模板实际使用的字段）
 interface Detection {
   label: string
   confidence: number
-  bbox: [number, number, number, number]
   is_violation: boolean
   reason: string
-  regulation: string
   suggestion: string
 }
 interface DetectionResult { url: string; annotatedUrl: string; detections: Detection[] }

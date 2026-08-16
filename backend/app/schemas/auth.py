@@ -70,11 +70,6 @@ class RefreshRequest(BaseModel):
     )
 
 
-class LogoutRequest(BaseModel):
-    """登出请求（D2）：可选携带 refresh_token，服务端一并撤销其活跃列表。"""
-    refresh_token: str | None = Field(default=None, max_length=2048, description="Refresh Token（可选）")
-
-
 # ---------- 忘记/重置密码（B2） ----------
 
 class ForgotPasswordRequest(BaseModel):
@@ -188,17 +183,3 @@ class UserInfo(BaseModel):
     phone: str | None = None
     email: str | None = None
     avatar_url: str | None = None
-
-
-class TokenResponse(BaseModel):
-    """登录/注册/刷新成功后的 Token 响应（D2：access + refresh 双令牌）。"""
-    access_token: str
-    refresh_token: str
-    token_type: str = "bearer"
-    expires_in: int  # access 有效期（秒）
-    user: UserInfo
-
-
-class MessageResponse(BaseModel):
-    """通用消息响应（登出等简单操作）。"""
-    message: str

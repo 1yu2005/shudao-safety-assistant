@@ -107,6 +107,7 @@ import {
   tagStyle,
   readToken,
 } from '@/utils/statusMeta'
+import { formatDateTime as formatDate } from '@/utils/format'
 
 const router = useRouter()
 const loading = ref(false)
@@ -121,9 +122,6 @@ const cards = reactive([
 ])
 
 // 等级/状态语义元数据统一来自 utils/statusMeta.ts（避免多份映射漂移）
-function formatDate(v: string) {
-  return v ? v.replace('T', ' ').slice(0, 16) : ''
-}
 
 // 统计卡片点击 → 跳隐患列表并带状态筛选（总数卡片不带筛选）
 function goList(key: string) {

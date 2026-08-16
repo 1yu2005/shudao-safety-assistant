@@ -14,7 +14,12 @@ export function updateProfile(payload: {
 }
 
 // B3：修改密码（旧密码校验 + 新密码）→ 后端 PUT /auth/me/password
-export function changePassword(payload: { old_password: string; new_password: string }) {
+// 后端 ChangePasswordRequest 要求 confirm_password 与 new_password 一致，否则 422
+export function changePassword(payload: {
+  old_password: string
+  new_password: string
+  confirm_password: string
+}) {
   return put<any>('/auth/me/password', payload)
 }
 

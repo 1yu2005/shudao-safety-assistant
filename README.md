@@ -6,7 +6,7 @@
 
 - **后端**：FastAPI + SQLAlchemy(asyncmy) + Alembic + Redis + Milvus Lite + PyTorch(cu128 GPU)
 - **前端**：Vue 3 + TypeScript + Vite + Element Plus + ECharts
-- **AI**：通义千问（qwen-plus/qwen-flash）、智谱 GLM-4V、BGE Embedding/Reranker
+- **AI**：通义千问（qwen-plus/qwen-flash）、智谱 GLM-4.6V、BGE Embedding/Reranker
 - **部署**：Docker Compose（4 服务：mysql + redis + backend + frontend）
 
 ## 快速开始（Docker 一键部署）

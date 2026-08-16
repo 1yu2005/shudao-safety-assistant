@@ -263,9 +263,23 @@ async function startStream(url: string, body: Record<string, unknown>, userConte
 
     if (res.status === 401) {
       localStorage.removeItem('token')
+      localStorage.removeItem('refreshToken')
       localStorage.removeItem('userInfo')
       ElMessage.error('登录已过期，请重新登录')
       window.location.href = '/login'
+      return
+    }
+
+    if (!res.ok) {
+      // SSE 端点出错时返回 JSON 错误体（如 422/429/500），按后端信封解析后提示
+      let msg = `请求失败（${res.status}）`
+      try {
+        const errBody = await res.json()
+        msg = errBody?.message || msg
+      } catch {
+        // 非 JSON 错误体，沿用默认提示
+      }
+      ElMessage.error(msg)
       return
     }
 

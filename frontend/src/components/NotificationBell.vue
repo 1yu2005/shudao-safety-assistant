@@ -5,6 +5,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Bell, Delete } from '@element-plus/icons-vue'
 import { fetchNotifications, fetchUnreadCount, markRead, markAllRead, deleteNotification, deleteAllNotifications } from '@/api/notifications'
 import type { NotificationItem } from '@/api/notifications'
 
@@ -73,12 +74,17 @@ async function handleDeleteAll() {
       cancelButtonText: '取消',
       type: 'warning',
     })
+  } catch {
+    // 用户取消确认，直接返回
+    return
+  }
+  try {
     await deleteAllNotifications()
     notifications.value = []
     unreadCount.value = 0
     ElMessage.success('已清空')
   } catch {
-    // 用户取消
+    ElMessage.error('清空失败')
   }
 }
 
@@ -139,11 +145,6 @@ onBeforeUnmount(() => {
     </div>
   </el-popover>
 </template>
-
-<script lang="ts">
-import { Bell, Delete } from '@element-plus/icons-vue'
-export default { components: { Bell, Delete } }
-</script>
 
 <style scoped>
 .bell {

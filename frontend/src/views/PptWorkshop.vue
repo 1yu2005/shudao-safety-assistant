@@ -492,7 +492,7 @@ const startStatusPolling = () => {
       
       if (data.status === 'completed') {
         currentProject.value.status = 'completed'
-        currentProject.value.file_path = data.file_path
+        currentProject.value.file_path = data.file_path ?? undefined
         clearInterval(statusPolling.value)
         ElMessage.success('PPT生成完成！')
       } else if (data.status === 'failed') {
@@ -555,8 +555,8 @@ const downloadPPT = async () => {
     // 下载 PPT 文件（blob 流，响应拦截器透传不解析）
     const response = await downloadPPTApi(currentProject.value.id)
     
-    // 创建下载链接
-    const url = window.URL.createObjectURL(new Blob([response.data]))
+    // 创建下载链接（response.data 已是 Blob，无需再包一层 new Blob）
+    const url = window.URL.createObjectURL(response.data)
     const link = document.createElement('a')
     link.href = url
     link.setAttribute('download', `${currentProject.value.title}.pptx`)

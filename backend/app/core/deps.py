@@ -85,14 +85,3 @@ def require_role(role: str) -> Callable:
         ensure_roles(current_user, (role,))
         return current_user
     return _check
-
-
-def require_roles(*roles: str) -> Callable:
-    """多角色校验依赖工厂（C3）：任一角色匹配即可。
-
-    用法：Depends(require_roles("admin", "safety_officer"))。
-    """
-    async def _check(current_user: User = Depends(get_current_user)) -> User:
-        ensure_roles(current_user, roles)
-        return current_user
-    return _check

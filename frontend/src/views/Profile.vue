@@ -71,6 +71,7 @@ async function handleChangePassword() {
     await changePassword({
       old_password: pwdForm.value.old_password,
       new_password: pwdForm.value.new_password,
+      confirm_password: pwdForm.value.confirm,
     })
     ElMessage.success('密码修改成功，下次登录请使用新密码')
     pwdForm.value = { old_password: '', new_password: '', confirm: '' }

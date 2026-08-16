@@ -7,7 +7,7 @@
 - 状态机校验：非法状态转换抛 4001，非责任人操作抛 4003
 - 分页查询、时间线构建、统计分析
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from dateutil.relativedelta import relativedelta
@@ -325,7 +325,12 @@ class HazardService:
             raise BizException(code=1003, message="责任人必须是安全员角色", http_status=403)
 
         # 4. deadline 上界校验（E11，PRD：截止时间不晚于创建时间 + 30 天）
-        if data.deadline.replace(tzinfo=None) > (hazard.created_at + timedelta(days=30)):
+        # 与 schema 一致：折算为 UTC 后再比较，避免带时区偏移的输入被误当墙钟时间。
+        deadline_utc = (
+            data.deadline.astimezone(timezone.utc).replace(tzinfo=None)
+            if data.deadline.tzinfo else data.deadline
+        )
+        if deadline_utc > (hazard.created_at + timedelta(days=30)):
             raise BizException(
                 code=1001,
                 message="截止时间不能超过隐患创建时间 30 天，请重新设置",
@@ -466,14 +471,14 @@ class HazardService:
         user_result = await self.db.execute(select(User).where(User.id == operator_id))
         reviewer = user_result.scalar_one()
 
-        # 4. 兜底校验（E12）：绕过 schema 的调用方，驳回必须有驳回原因
+        # 5. 兜底校验（E12）：绕过 schema 的调用方，驳回必须有驳回原因
         if data.result == "rejected" and not (data.comment or "").strip():
             raise BizException(
                 code=1001,
                 message="驳回时必须填写驳回原因，便于整改人了解问题",
             )
 
-        # 5. 创建验收记录
+        # 6. 创建验收记录
         review = HazardReview(
             hazard_id=hazard_id,
             reviewer_id=operator_id,
@@ -482,7 +487,7 @@ class HazardService:
         )
         self.db.add(review)
 
-        # 6. 更新隐患状态
+        # 7. 更新隐患状态
         if data.result == "approved":
             hazard.status = "closed"
         else:  # rejected
@@ -547,7 +552,9 @@ class HazardService:
         # 4. 月度趋势（近 6 个月）
         monthly_trend = []
         for i in range(6):
-            month_start = (datetime.now() - relativedelta(months=i)).replace(day=1, hour=0, minute=0, second=0)
+            month_start = (datetime.now() - relativedelta(months=i)).replace(
+                day=1, hour=0, minute=0, second=0, microsecond=0
+            )
             month_end = month_start + relativedelta(months=1)
 
             month_label = month_start.strftime("%Y-%m")

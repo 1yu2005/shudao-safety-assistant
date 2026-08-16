@@ -191,28 +191,33 @@ async def _generate_ppt_async(project_id: int, user_id: int, outline: dict, temp
     """
     try:
         # ---- 主引擎：百度千帆 AI PPT（每日免费 10 次） ----
-        used, limit = await qianfan_ppt_service.get_daily_quota()
-        if qianfan_ppt_service.is_configured() and used < limit:
-            try:
-                outline_md = qianfan_ppt_service.outline_to_markdown(outline)
-                await qianfan_ppt_service.consume_quota()  # 占用一次当日额度
-                _progress_cache[project_id] = {"progress": 5, "detail": "正在提交百度 AI 生成"}
-                ppt_url = await qianfan_ppt_service.generate(
-                    outline_md,
-                    query=outline.get("title", ""),
-                    title=outline.get("title", ""),
-                    progress_cb=lambda p, d: _progress_cache.update(
-                        {project_id: {"progress": p, "detail": d}}
-                    ),
-                )
-                _progress_cache[project_id] = {"progress": 90, "detail": "正在下载 PPT 文件"}
-                file_path = await qianfan_ppt_service.download_ppt(ppt_url, project_id, user_id)
-                await _mark_completed(project_id, file_path, outline)
-                logger.info(f"PPT 生成完成（百度引擎） project_id={project_id}")
-                return
-            except Exception as e:
-                logger.warning("百度 AI PPT 生成失败，回退本地渲染 project_id={}: {}", project_id, e)
-                _progress_cache[project_id] = {"progress": 0, "detail": "百度引擎不可用，切换本地渲染"}
+        # 整个百度分支（含 Redis 额度查询）都作为「可回退」逻辑包在内层 try：
+        # 未配置 Key / 额度耗尽 / Redis 不可用 / 网络异常，一律落到本地引擎，不置 failed。
+        try:
+            if qianfan_ppt_service.is_configured():
+                # 原子占额：consume_quota 内部 INCR 后返回是否仍未超限，
+                # 避免「先查后消费」在并发下双双通过检查、突破每日上限。
+                if await qianfan_ppt_service.consume_quota():
+                    outline_md = qianfan_ppt_service.outline_to_markdown(outline)
+                    _progress_cache[project_id] = {"progress": 5, "detail": "正在提交百度 AI 生成"}
+                    ppt_url = await qianfan_ppt_service.generate(
+                        outline_md,
+                        query=outline.get("title", ""),
+                        title=outline.get("title", ""),
+                        progress_cb=lambda p, d: _progress_cache.update(
+                            {project_id: {"progress": p, "detail": d}}
+                        ),
+                    )
+                    _progress_cache[project_id] = {"progress": 90, "detail": "正在下载 PPT 文件"}
+                    file_path = await qianfan_ppt_service.download_ppt(ppt_url, project_id, user_id)
+                    await _mark_completed(project_id, file_path, outline)
+                    logger.info(f"PPT 生成完成（百度引擎） project_id={project_id}")
+                    return
+                logger.info("百度 AI PPT 当日额度已用完，切换本地渲染 project_id={}", project_id)
+            # 未配置 Key → 落到本地引擎
+        except Exception as e:
+            logger.warning("百度 AI PPT 生成失败，回退本地渲染 project_id={}: {}", project_id, e)
+            _progress_cache[project_id] = {"progress": 0, "detail": "百度引擎不可用，切换本地渲染"}
 
         # ---- 兜底引擎：现有本地渲染（python-pptx） ----
         slides = outline.get("slides", [])

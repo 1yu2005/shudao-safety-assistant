@@ -228,6 +228,7 @@ import { useAuthStore } from '@/store/auth'
 import request from '@/api/request'
 // UI 优化批次 4：等级/状态语义元数据统一来源
 import { LEVEL_META, STATUS_META, levelLabel, statusLabel, tagStyle } from '@/utils/statusMeta'
+import { formatDateTime as formatDate } from '@/utils/format'
 import {
   getHazardDetail,
   assignHazard,
@@ -323,13 +324,6 @@ watch(
 function formatCategory(category: string) {
   const map: Record<string, string> = { human: '人的不安全行为', object: '物的不安全状态', environment: '环境因素', management: '管理缺陷' }
   return map[category] || category
-}
-
-// 时间格式化（避免引入 dayjs 依赖，使用原生 Date）
-function formatDate(time: string) {
-  const d = new Date(time)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 // 时间线节点颜色：验收通过=绿，验收驳回=红，其余=灰（与验收标准一致）
@@ -451,7 +445,7 @@ function openReviewDialog() {
 }
 
 async function submitReview() {
-  // 驳回时意见必填（后端不强制，前端提升体验）
+  // 驳回时意见必填（后端 schema 亦强制校验，前端提前拦截以提升体验）
   if (reviewForm.result === 'rejected' && !reviewForm.comment.trim()) {
     ElMessage.warning('驳回时请填写意见')
     return

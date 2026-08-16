@@ -89,6 +89,7 @@ import { getHazardList, type HazardListItem } from '@/api/hazards'
 import HazardReportForm from '@/components/HazardReportForm.vue'
 // UI 优化批次 4：等级/状态语义元数据统一来源
 import { LEVEL_META, STATUS_META, levelLabel, statusLabel, tagStyle } from '@/utils/statusMeta'
+import { formatDateTime as formatDate } from '@/utils/format'
 
 const router = useRouter()
 const route = useRoute()
@@ -151,13 +152,6 @@ function handleSearch() {
 
 // ---- 展示映射 ----
 // 等级/状态中文与语义色统一来自 utils/statusMeta.ts（此处删除本地重复定义）
-
-// 时间格式化：2026-08-10 09:30（避免引入 dayjs 依赖，使用原生 Date）
-function formatDate(time: string) {
-  const d = new Date(time)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 // ---- 交互 ----
 // 行点击 → 跳转详情页

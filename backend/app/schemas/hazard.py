@@ -68,8 +68,11 @@ class HazardAssignRequest(BaseModel):
     @field_validator("deadline")
     @classmethod
     def deadline_must_be_future(cls, v: datetime) -> datetime:
-        now = datetime.now(timezone.utc)
-        if v.replace(tzinfo=None) <= now.replace(tzinfo=None):
+        # G6：统一折算为 UTC 后比较，避免带时区偏移的输入被误当墙钟时间。
+        # naive 输入按 UTC 处理（前端 toISOString() 已传 UTC）。
+        v_utc = v.astimezone(timezone.utc).replace(tzinfo=None) if v.tzinfo else v
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        if v_utc <= now_utc:
             raise ValueError("截止日期必须晚于当前时间")
         return v
 

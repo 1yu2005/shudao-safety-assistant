@@ -31,14 +31,6 @@ export interface HazardListItem {
   updated_at: string
 }
 
-// 隐患分页列表响应
-export interface HazardListResponse {
-  items: HazardListItem[]
-  total: number
-  page: number
-  page_size: number
-}
-
 // 隐患详情响应（含时间线）
 export interface HazardDetailResponse {
   hazard: HazardResponse

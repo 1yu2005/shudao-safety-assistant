@@ -1,8 +1,6 @@
 """PPT项目数据模型"""
 
-from datetime import datetime
-
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -34,9 +32,9 @@ class PptProject(Base):
     # 文件路径
     file_path = Column(String(500), nullable=True, comment="生成后的.pptx路径")
     
-    # 时间戳
-    created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment="更新时间")
+    # 时间戳（与其它模型一致：使用数据库服务器时间，避免 Python 侧 utcnow 已废弃）
+    created_at = Column(DateTime, server_default=func.now(), comment="创建时间")
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), comment="更新时间")
     
     # 关联关系
     user = relationship("User", back_populates="ppt_projects")

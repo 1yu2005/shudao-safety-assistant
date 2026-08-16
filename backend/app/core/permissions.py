@@ -1,7 +1,7 @@
 """角色权限集中定义（G2 权限判断集中化 + C3 角色权限矩阵）。
 
 统一维护角色枚举、角色-权限映射（ROLE_PERMISSIONS）与「校验通过/抛错」的
-助手函数，供依赖注入（deps.require_role / require_roles / require_permission）
+助手函数，供依赖注入（deps.require_role / require_permission）
 与业务服务（如隐患派单/验收）复用，避免各模块散落 `if role not in (...)`。
 
 权限变更只改本文件，不散落各处业务代码。

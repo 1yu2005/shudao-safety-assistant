@@ -21,7 +21,6 @@ from app.core.config import settings
 # VLM 偶发字段拼写差异 → 归一化到标准键
 _KEY_ALIASES = {
     "is_viation": "is_violation",
-    "is_violation": "is_violation",
 }
 
 
