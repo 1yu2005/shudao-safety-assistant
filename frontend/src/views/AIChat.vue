@@ -27,6 +27,7 @@ import {
   getMessages,
   sendFeedback,
   deleteMessageFrom,
+  createShare,
 } from '@/api/ai'
 import { sanitizeHtml } from '@/utils/sanitize'
 
@@ -179,6 +180,49 @@ async function copyContent(content: string) {
     ElMessage.success('已复制到剪贴板')
   } catch {
     ElMessage.error('复制失败')
+  }
+}
+
+// ---------- 分享回答（阶段三）----------
+// 为单条 AI 回答生成公开分享链接，弹窗展示并支持一键复制
+async function handleShare(msg: MessageItem) {
+  try {
+    const res = await createShare(msg.id)
+    const share = res.data
+    const link = `${window.location.origin}${share.url}`
+    const expires = new Date(share.expires_at).toLocaleString('zh-CN')
+    ElMessageBox.alert(
+      `<div style="line-height:1.8">
+         <div style="margin-bottom:8px;color:#606266">分享链接（7 天内有效，过期时间：${expires}）：</div>
+         <div style="display:flex;gap:8px;align-items:center">
+           <input id="share-link-input" readonly value="${link}"
+             style="flex:1;padding:8px 10px;border:1px solid #dcdfe6;border-radius:6px;font-size:13px;color:#303133;outline:none" />
+           <button id="share-copy-btn" style="padding:8px 14px;border:none;border-radius:6px;background:#409eff;color:#fff;cursor:pointer;font-size:13px">复制</button>
+         </div>
+       </div>`,
+      '分享回答',
+      {
+        dangerouslyUseHTMLString: true,
+        confirmButtonText: '关闭',
+        showCancelButton: false,
+        customClass: 'share-dialog',
+      },
+    ).catch(() => {})
+    // 弹窗已渲染，绑定复制按钮事件（alert 的 Promise 在关闭后才 resolve，故不能 await）
+    await nextTick()
+    const copyBtn = document.getElementById('share-copy-btn')
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(link)
+          ElMessage.success('链接已复制')
+        } catch {
+          ElMessage.error('复制失败')
+        }
+      })
+    }
+  } catch (e: any) {
+    ElMessage.error(e?.message || '分享失败')
   }
 }
 
@@ -496,6 +540,12 @@ onMounted(() => {
               </div>
               <!-- AI 消息操作栏（内容下方，hover 显示） -->
               <div class="ai-action-bar">
+                <button class="action-btn" @click="handleShare(msg)" title="分享">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+                  </svg>
+                </button>
                 <button class="action-btn" @click="copyContent(msg.content)" title="复制">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>

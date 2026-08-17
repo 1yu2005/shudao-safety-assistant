@@ -71,3 +71,34 @@ export interface SourceContent {
 export function getSourceContent(path: string) {
   return get<SourceContent>('/ai/source', { path })
 }
+
+// ---- 对话分享（阶段三）----
+
+export interface ShareInfo {
+  token: string
+  url: string
+  expires_at: string
+}
+
+export interface ShareContent {
+  content: string
+  sources: Record<string, any>[] | null
+  created_at: string
+  expires_at: string
+  view_count: number
+}
+
+// 创建分享（重复分享复用未过期链接）
+export function createShare(messageId: number) {
+  return post<ShareInfo>(`/ai/share/${messageId}`)
+}
+
+// 公开查看分享内容（无需登录）
+export function getShare(token: string) {
+  return get<ShareContent>(`/ai/share/${token}`)
+}
+
+// 取消分享
+export function deleteShare(token: string) {
+  return del<{ deleted: boolean }>(`/ai/share/${token}`)
+}

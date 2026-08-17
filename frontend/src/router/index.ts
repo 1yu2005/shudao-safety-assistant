@@ -63,6 +63,13 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/SourceView.vue'),
     meta: { requiresAuth: true, title: '知识库原文' },
   },
+  // 分享回答公开只读页（阶段三，无需登录）
+  {
+    path: '/share/:token',
+    name: 'ShareView',
+    component: () => import('@/views/ShareView.vue'),
+    meta: { requiresAuth: false, title: '分享的回答' },
+  },
   // 管理员页面（仅 admin 角色可访问，守卫 meta.roles 校验）
   {
     path: '/admin/users',
