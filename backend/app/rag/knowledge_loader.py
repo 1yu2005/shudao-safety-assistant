@@ -5,7 +5,6 @@
 """
 
 import argparse
-import glob
 import os
 import re
 from typing import Dict, List
@@ -30,6 +29,21 @@ TYPE_KEYWORDS = {
     "case":       ("预案", "案例"),
 }
 
+# 目录分类映射：按分类目录名（NN_前缀）识别文档类型与分块参数
+# 目录名 → (doc_type, chunk_size, chunk_overlap)
+DIRECTORY_CHUNK_CONFIG = {
+    "01_国家级_法律法规":     ("law", 300, 50),
+    "02_国家级_行政法规":     ("law", 400, 60),
+    "03_国家级_部门规章与标准": ("regulation", 500, 80),
+    "04_省级_地方性法规":     ("law", 300, 50),
+    "05_企业级_制度与规程":   ("regulation", 500, 80),
+    "06_应急预案":           ("case", 800, 120),
+    "07_典型事故案例":       ("case", 800, 120),
+}
+
+# 兜底：无法识别目录时按制度规程处理
+DEFAULT_DIRECTORY_CONFIG = ("regulation", 500, 80)
+
 KB_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "knowledge_base")
 
 def classify_doc_type(filename: str) -> str:
@@ -39,10 +53,21 @@ def classify_doc_type(filename: str) -> str:
             return doc_type
     return "regulation"  # 兜底按制度规程处理
 
-def extract_metadata(filename: str, chunk_text: str, doc_type: str) -> dict:
+
+def resolve_directory_config(dirname: str):
+    """按分类目录名解析 (doc_type, chunk_size, chunk_overlap)，无法识别时兜底。"""
+    return DIRECTORY_CHUNK_CONFIG.get(dirname, DEFAULT_DIRECTORY_CONFIG)
+
+
+def extract_metadata(filename: str, chunk_text: str, doc_type: str,
+                     category: str = "", file_path: str = "") -> dict:
     """从文件名和 chunk 文本中提取溯源元数据。
     类比：给每块切好的内容贴「产地 + 货架号」标签，方便日后溯源。"""
     meta = {"source": filename, "doc_type": doc_type}
+    if category:
+        meta["category"] = category
+    if file_path:
+        meta["file_path"] = file_path
 
     # 章节：匹配「第X章 标题」
     m_chapter = re.search(r"第[一二三四五六七八九十]+章\s*[^\n]*", chunk_text)
@@ -68,27 +93,46 @@ def _extract_pdf_text(pdf_path: str) -> str:
         pages.append(text)
     return "\n".join(pages)
 
+
+def extract_document_text(file_path: str) -> str:
+    """读取单个 PDF 文件全文（供「来源跳转查看原文」接口复用）。"""
+    return _extract_pdf_text(file_path)
+
+def _iter_pdf_paths(kb_dir: str):
+    """递归扫描 KB_DIR 下所有子目录的 *.pdf，返回 (pdf_path, category) 列表。"""
+    results = []
+    for root, dirs, files in os.walk(kb_dir):
+        category = os.path.basename(root)
+        for f in sorted(files):
+            if f.lower().endswith(".pdf"):
+                results.append((os.path.join(root, f), category))
+    return sorted(results, key=lambda x: x[0])
+
+
 def load_documents(kb_dir: str = KB_DIR) -> List[Dict]:
-    """扫描 knowledge_base 下所有 .pdf，按类型分块，返回带稳定 chunk_id 的 chunk 列表。"""
+    """递归扫描 knowledge_base 下所有子目录的 .pdf，按目录分类分块，
+    返回带稳定 chunk_id 的 chunk 列表。"""
     chunks = []
     # sorted 保证遍历顺序确定，进而使下方 chunk_id 分配可复现
-    for pdf_path in sorted(glob.glob(os.path.join(kb_dir, "*.pdf"))):
+    for pdf_path, category in _iter_pdf_paths(kb_dir):
         filename = os.path.basename(pdf_path)
-        doc_type = classify_doc_type(filename)
-        cfg = CHUNK_CONFIG[doc_type]
+        doc_type, chunk_size, chunk_overlap = resolve_directory_config(category)
 
         text = _extract_pdf_text(pdf_path)
 
         # 用该类型对应参数创建切分器
         splitter = RecursiveCharacterTextSplitter(
-            chunk_size=cfg["chunk_size"],
-            chunk_overlap=cfg["chunk_overlap"],
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
             separators=["\n\n", "\n", "。", "；", "，", " "],  # 优先按段落/句号切
         )
         for piece in splitter.split_text(text):
             chunks.append({
                 "text": piece,
-                "metadata": extract_metadata(filename, piece, doc_type),
+                "metadata": extract_metadata(
+                    filename, piece, doc_type,
+                    category=category, file_path=pdf_path,
+                ),
             })
 
     # 统一分配稳定 chunk_id，供 BM25（内存）与 Milvus（向量库）对齐

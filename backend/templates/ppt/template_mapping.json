@@ -42,15 +42,15 @@
     "font": "微软雅黑",
     "layouts": {
       "title": 0,
-      "toc": 1,
-      "section": 2,
-      "content": 3,
-      "summary": 4,
-      "split": 3,
-      "quote": 3,
-      "data": 3,
-      "profile": null,
-      "comparison": null
+      "contents": 2,
+      "content": 1,
+      "two_content": 3,
+      "end": 4,
+      "split": 1,
+      "quote": 1,
+      "data": 1,
+      "profile": 3,
+      "comparison": 3
     }
   },
   "tech_green": {
@@ -69,14 +69,15 @@
     "font": "微软雅黑",
     "layouts": {
       "title": 0,
-      "contents": 1,
-      "content": 2,
-      "end": 3,
-      "split": 2,
-      "quote": 2,
-      "data": 2,
-      "profile": null,
-      "comparison": null
+      "contents": 2,
+      "content": 1,
+      "two_content": 3,
+      "end": 4,
+      "split": 1,
+      "quote": 1,
+      "data": 1,
+      "profile": 3,
+      "comparison": 3
     }
   }
 }

@@ -1,8 +1,9 @@
-"""AI 对话数据模型 — ChatSession + ChatMessage 两张表。
+"""AI 对话数据模型 — ChatSession + ChatMessage + ChatShare 三张表。
 
 - ChatSession（会话表）：一次连续对话的容器，归属用户
 - ChatMessage（消息表）：单条问答记录，含角色、正文、来源（JSON）、点赞反馈
-- 一个会话包含多条消息，会话删除时消息级联删除
+- ChatShare（分享表）：单条 AI 回答的公开分享链接（含过期时间、浏览次数）
+- 一个会话包含多条消息，会话删除时消息级联删除；消息删除时其分享级联删除
 """
 from datetime import datetime
 from typing import Optional
@@ -66,3 +67,36 @@ class ChatMessage(Base):
     )
 
     session: Mapped["ChatSession"] = relationship(back_populates="messages")
+    shares: Mapped[list["ChatShare"]] = relationship(
+        back_populates="message", cascade="all, delete-orphan",
+    )
+
+
+class ChatShare(Base):
+    """AI 消息分享表：单条 AI 回答的公开分享链接。
+
+    分享令牌（share_token）作为 URL 唯一标识，公开页凭令牌只读访问；
+    过期后访问返回 404。消息删除时分享级联删除。
+    """
+
+    __tablename__ = "chat_shares"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="CASCADE"), nullable=False, index=True,
+        comment="被分享的 AI 消息 ID",
+    )
+    share_token: Mapped[str] = mapped_column(
+        String(32), unique=True, nullable=False, index=True, comment="分享令牌（URL 唯一标识）"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), comment="创建时间"
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, comment="过期时间"
+    )
+    view_count: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False, comment="浏览次数"
+    )
+
+    message: Mapped["ChatMessage"] = relationship(back_populates="shares")

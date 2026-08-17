@@ -5,7 +5,7 @@ Base.metadata 发现全部表结构。当前包含 users 表 + 隐患相关 4 �
 + AI 对话 2 张表 + PPT 项目 1 张表 + 审计日志 1 张表。
 """
 from app.models.audit_log import AuditLog  # noqa: F401
-from app.models.chat import ChatMessage, ChatSession  # noqa: F401
+from app.models.chat import ChatMessage, ChatSession, ChatShare  # noqa: F401
 from app.models.hazard import (  # noqa: F401
     Hazard,
     HazardAssignment,

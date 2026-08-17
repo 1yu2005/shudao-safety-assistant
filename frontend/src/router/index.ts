@@ -56,6 +56,13 @@ const routes: RouteRecordRaw[] = [
       { path: 'profile', name: 'Profile', component: () => import('@/views/Profile.vue'), meta: { requiresAuth: true, title: '个人中心' } },
     ],
   },
+  // 知识库原文查看（来源跳转，独立全屏页，需登录）
+  {
+    path: '/source',
+    name: 'SourceView',
+    component: () => import('@/views/SourceView.vue'),
+    meta: { requiresAuth: true, title: '知识库原文' },
+  },
   // 管理员页面（仅 admin 角色可访问，守卫 meta.roles 校验）
   {
     path: '/admin/users',

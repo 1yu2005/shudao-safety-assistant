@@ -16,8 +16,9 @@ SSE 协议：
 - 会话/消息归属校验，越权返回 404（不泄露存在性）
 """
 import json
+import os
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from loguru import logger
 from sqlalchemy import select
@@ -31,6 +32,7 @@ from app.core.rate_limit import rate_limiter
 from app.core.response import BizException, success_response
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
+from app.rag.knowledge_loader import KB_DIR, extract_document_text
 from app.rag.retriever import retriever
 from app.schemas.chat import ChatMessageIn, FeedbackIn, RegenerateIn
 from app.services.chat_service import DISCLAIMER, build_messages, stream_chat
@@ -229,3 +231,30 @@ async def delete_message_from(message_id: int, db: AsyncSession = Depends(get_db
         await db.delete(t)
     await db.commit()
     return success_response(data={"deleted": len(targets)})
+
+
+@router.get("/source", summary="获取知识库原文（来源跳转查看）")
+async def get_source(path: str = Query(..., description="知识库文件绝对路径"),
+                     user: User = Depends(get_current_user)):
+    """按 file_path 读取知识库 PDF 原文，供前端「引用来源」点击跳转查看。
+
+    安全：仅允许读取 KB_DIR 目录内的 .pdf 文件（防路径遍历越权访问）。
+    """
+    kb_dir = os.path.abspath(KB_DIR)
+    target = os.path.abspath(path)
+    if not target.startswith(kb_dir + os.sep):
+        raise BizException(code=4001, message="非法文件路径", http_status=400)
+    if not os.path.isfile(target) or not target.lower().endswith(".pdf"):
+        raise BizException(code=4001, message="文件不存在", http_status=404)
+    try:
+        content = extract_document_text(target)
+    except Exception:
+        logger.exception("读取知识库原文失败 path={}", target)
+        raise BizException(code=5001, message="文件读取失败", http_status=500)
+    return success_response(data={
+        "filename": os.path.basename(target),
+        "category": os.path.basename(os.path.dirname(target)),
+        "file_path": target,
+        "content": content,
+        "size": os.path.getsize(target),
+    })

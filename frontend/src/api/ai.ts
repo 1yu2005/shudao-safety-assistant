@@ -58,3 +58,16 @@ export function sendFeedback(messageId: number, feedback: 1 | 0) {
 export function deleteMessageFrom(messageId: number) {
   return del<{ deleted: number }>(`/ai/messages/${messageId}`)
 }
+
+// 获取知识库原文（来源跳转查看）
+export interface SourceContent {
+  filename: string
+  category: string
+  file_path: string
+  content: string
+  size: number
+}
+
+export function getSourceContent(path: string) {
+  return get<SourceContent>('/ai/source', { path })
+}

@@ -1110,37 +1110,138 @@ class PPTGenerator:
         run.font.size = Pt(14)
         run.font.color.rgb = self._color(palette, "muted")
 
+    def _count_wrapped_lines(self, text: str, font_size: int, box_width_pt: float) -> int:
+        """估算一行文本在给定字号、下界宽度下会换行成多少显示行（保守估算）。
+
+        按中英文混合平均字符宽度估算：中文≈字号*0.6，英文≈字号*0.4，混合≈字号*0.5。
+        对极长串无空格文本可能偏乐观，但配合迭代缩字号可弥补。
+        """
+        if not text:
+            return 1
+        cn_chars = sum(1 for ch in text if '\u4e00' <= ch <= '\u9fff')
+        en_chars = len(text) - cn_chars
+        if cn_chars == 0 and en_chars == 0:
+            return 1
+        avg_char_w = (cn_chars * font_size * 0.6 + en_chars * font_size * 0.4) / max(1, len(text))
+        chars_per_line = max(1, int(box_width_pt / avg_char_w))
+        return max(1, -(-len(text) // chars_per_line))  # ceil division
+
+    def _estimate_text_height(self, font_size: int, line_spacing: float, num_lines: int) -> float:
+        """估算一段文本的高度（EMU）。行高≈字号*行距*1.2（1.2为行高系数）。"""
+        return int(font_size * line_spacing * 1.2 * num_lines * 12700 / 72)
+
     # ---------- 文本填充与溢出处理 ----------
     def _fill_lines(self, shape, lines: List[str], font_size: int, bold: bool, color: RGBColor):
-        """将多行文本填入占位符；溢出时缩减字号（最小 10pt），再溢出则截断 + 省略号"""
+        """将多行文本填入占位符；增强溢出检测和处理逻辑。
+
+        改进点：
+        1. 单行超长检测：估算每行实际换行数，避免单行过长导致整体溢出
+        2. 迭代字号缩减：当总换行数超标时逐档下调字号（每次-2pt），而非单纯按行数比例缩放
+        3. 行间距自适应：字号≤14pt 时行距1.2，15-18pt 时 1.3，其余 1.5，避免小型文本浪费垂直空间
+        4. 文本框高度扩展：在不超出页面边界的前提下，允许占位符高度随内容增长
+        5. 截断+省略号：字号减至最小仍溢出时，按剩余容量截断最后一行并添加省略号
+        """
         if not lines:
             return
 
         tf = shape.text_frame
         tf.word_wrap = True
-        # 清空默认段落，保留一个空段落作为第一行
         tf.clear()
         first_p = tf.paragraphs[0]
 
-        # 估算最大可容纳行数（行高/占位符高度由配置控制，默认 10 行）
+        # 文本框宽度（pt）
+        box_width_emu = shape.width
+        box_width_pt = box_width_emu / 12700.0
+        box_height_emu = shape.height
+        box_height_pt = box_height_emu / 12700.0
+
+        # 页面尺寸（用于判断是否可扩文本框）
+        page_height_pt = (self.prs.slide_height / 12700.0) if self.prs else 720.0  # 默认 10英寸
+
+        # 由配置项提供的初步行数上限
         max_lines = settings.MAX_LINES_PER_SLIDE
-        overflow = len(lines) > max_lines
-        if overflow:
-            logger.warning("内容可能溢出页面（{} 行 > {} 行上限），已缩减字号/截断: {}", len(lines), max_lines, shape.name)
 
-        # 溢出 → 缩减字号（按超出比例逐档下调，最小 10pt）
-        if overflow:
-            font_size = max(MIN_FONT_SIZE, int(font_size * (max_lines / len(lines))))
+        # 自适应行距
+        if font_size <= 14:
+            line_spacing = 1.2
+        elif font_size <= 18:
+            line_spacing = 1.3
+        else:
+            line_spacing = 1.5
 
-        shown = lines[:max_lines]
-        for i, line in enumerate(shown):
+        # 估算总换行数（每个输入行可能拆成多显示行）
+        total_wrap_lines = 0
+        line_wrap_counts = []
+        for line in lines:
+            wc = self._count_wrapped_lines(line, font_size, box_width_pt)
+            line_wrap_counts.append(wc)
+            total_wrap_lines += wc
+
+        current_font_size = font_size
+        overflow = total_wrap_lines > max_lines
+
+        # 迭代缩减字号，直到总换行数 ≤ max_lines 或 hitting MIN_FONT_SIZE
+        if overflow:
+            logger.warning(
+                "内容可能溢出页面（估算 {} 显示行 > {} 行上限，字号 {}pt），开始缩减字号: {}",
+                total_wrap_lines, max_lines, font_size, shape.name,
+            )
+            while current_font_size > MIN_FONT_SIZE and total_wrap_lines > max_lines:
+                current_font_size -= 2
+                if current_font_size < MIN_FONT_SIZE:
+                    current_font_size = MIN_FONT_SIZE
+                # 重新估算换行数
+                total_wrap_lines = 0
+                line_wrap_counts = []
+                for line in lines:
+                    wc = self._count_wrapped_lines(line, current_font_size, box_width_pt)
+                    line_wrap_counts.append(wc)
+                    total_wrap_lines += wc
+
+            # 最终判断
+            overflow = total_wrap_lines > max_lines
+            if overflow:
+                logger.warning(
+                    "字号已减至 {}pt 仍溢出（估算 {} 显示行 > {} 行上限），将截断最后一行: {}",
+                    current_font_size, total_wrap_lines, max_lines, shape.name,
+                )
+
+        # 确定显示行数（不超过 max_lines，优先完整显示前面的行）
+        shown_lines = []
+        accumulated = 0
+        for idx, (line, wc) in enumerate(zip(lines, line_wrap_counts)):
+            if accumulated + wc > max_lines:
+                remaining_capacity = max_lines - accumulated
+                if remaining_capacity > 0:
+                    # 部分容量可用，截取能容纳的字符数
+                    chars_per_display_line = max(1, int(box_width_pt / (current_font_size * 0.5)))
+                    truncate_chars = max(1, chars_per_display_line * remaining_capacity - 3)
+                    if truncate_chars < 1:
+                        truncate_chars = 1
+                    shown_lines.append(line[:truncate_chars] + "…")
+                # else: 已无容量，不再追加任何行，直接跳出
+                break
+            else:
+                shown_lines.append(line)
+                accumulated += wc
+
+        # 填入文本
+        for i, line in enumerate(shown_lines):
             p = first_p if i == 0 else tf.add_paragraph()
-            text = line
-            # 仍溢出 → 最后一行截断 + 省略号（截断长度 G1 可配置）
-            if i == len(shown) - 1 and overflow:
-                text = text[: settings.MAX_TRUNCATE_LENGTH] + "…"
-            p.text = text
-            self._apply_paragraph(p, font_size, bold, color)
+            p.text = line
+            self._apply_paragraph(p, current_font_size, bold, color, line_spacing)
+
+        # 文本框高度扩展：若估算文本高度 > 当前框高，且不超出页面，则扩框
+        if shown_lines:
+            total_height_pt = self._estimate_text_height(current_font_size, line_spacing, len(shown_lines)) / 12700.0
+            if total_height_pt > box_height_pt:
+                # 计算可扩到的最大高度（不超出页面边界，保留 0.3 英寸底边距）
+                max_box_height_pt = page_height_pt - 0.3 * 72
+                new_box_height_pt = min(total_height_pt + 0.15 * 72, max_box_height_pt)  # 额外 0.15 英寸留白
+                new_box_height_emu = int(new_box_height_pt * 12700)
+                if new_box_height_emu > box_height_emu:
+                    shape.height = new_box_height_emu
+                    logger.debug("文本框高度已从 {} 扩展至 {}emu（估算文本高度 {}pt）", box_height_emu, new_box_height_emu, total_height_pt)
 
     # ---------- 页码 ----------
     def _add_page_number(self, prs, slide, page_num: int):
@@ -1192,9 +1293,9 @@ class PPTGenerator:
             for run in p.runs:
                 self._apply_font(run, font_size, bold, color)
 
-    def _apply_paragraph(self, paragraph, font_size: int, bold: bool, color: RGBColor):
-        """格式化单个段落（行距 1.5）"""
-        paragraph.line_spacing = 1.5
+    def _apply_paragraph(self, paragraph, font_size: int, bold: bool, color: RGBColor, line_spacing: float = 1.5):
+        """格式化单个段落。行距默认 1.5；_fill_lines 增强溢出处理时可传入自适应值。"""
+        paragraph.line_spacing = line_spacing
         for run in paragraph.runs:
             self._apply_font(run, font_size, bold, color)
 

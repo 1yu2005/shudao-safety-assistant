@@ -214,6 +214,7 @@ def create_app() -> FastAPI:
         admin,
         ai_chat,
         ai_session,
+        ai_share,
         auth,
         hazard_stats,
         hazards,
@@ -251,6 +252,7 @@ def create_app() -> FastAPI:
     app.include_router(kb.router, prefix="/api/v1/admin/kb", tags=["管理员-知识库"])
     app.include_router(ai_session.router, prefix="/api/v1", tags=["AI 会话"])
     app.include_router(ai_chat.router, prefix="/api/v1", tags=["AI对话"])
+    app.include_router(ai_share.router, prefix="/api/v1", tags=["AI分享"])
     app.include_router(recognition.router, prefix="/api/v1/recognition", tags=["隐患识别"])
     app.include_router(ppt.router, prefix="/api/v1/ppt", tags=["PPT"])
 

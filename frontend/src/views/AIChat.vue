@@ -14,6 +14,7 @@
 -->
 <script setup lang="ts">
 import { ref, nextTick, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { marked } from 'marked'
 import { Plus } from '@element-plus/icons-vue'
@@ -28,6 +29,8 @@ import {
   deleteMessageFrom,
 } from '@/api/ai'
 import { sanitizeHtml } from '@/utils/sanitize'
+
+const router = useRouter()
 
 // ---------- 状态 ----------
 const sessions = ref<SessionItem[]>([])
@@ -339,6 +342,20 @@ function handleEvent(event: string, data: any, lastMsg: MessageItem) {
   }
 }
 
+// ---------- 来源跳转 ----------
+// 点击「引用来源」跳转到原文查看页（/source），展示该来源 PDF 全文
+function openSource(src: Record<string, any>) {
+  const path = src.file_path
+  if (!path) {
+    ElMessage.warning('该来源缺少文件路径，无法查看原文')
+    return
+  }
+  router.push({
+    path: '/source',
+    query: { path, source: src.source || '' },
+  })
+}
+
 function scrollToBottom() {
   nextTick(() => {
     if (chatContainer.value) {
@@ -463,11 +480,17 @@ onMounted(() => {
             <div class="ai-message-block">
               <div class="message-content ai-content">
                 <div class="markdown-content" v-html="renderMarkdown(msg.content)"></div>
-                <!-- 引用来源 -->
+                <!-- 引用来源（可点击跳转查看原文） -->
                 <div v-if="msg.sources?.length" class="sources">
                   <div class="sources-title">引用来源</div>
                   <div v-for="(src, si) in msg.sources" :key="si" class="source-item">
-                    {{ src.source || '未知来源' }}
+                    <a
+                      class="source-link"
+                      :title="src.file_path || src.source || '未知来源'"
+                      @click="openSource(src)"
+                    >
+                      {{ src.source || '未知来源' }}
+                    </a>
                   </div>
                 </div>
               </div>
@@ -912,6 +935,17 @@ onMounted(() => {
   color: #999;
   margin-left: 8px;
   line-height: 1.5;
+}
+/* 来源链接：可点击跳转查看原文 */
+.source-link {
+  color: #1677ff;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.2s;
+}
+.source-link:hover {
+  text-decoration: underline;
+  color: #0958d9;
 }
 
 /* 免责声明条（H3） */
