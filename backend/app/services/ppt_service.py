@@ -71,23 +71,42 @@ class PPTService:
         # 使用RAG增强（可选）：知识片段注入 Prompt，让大纲贴合实际安全知识
         retrieved_docs = retriever.retrieve(query=theme, top_k=3)
 
-        # 长文生成（max_tokens=4096，容纳完整大纲 JSON）
-        # F10 缓存：相同 prompt 命中 Redis 直接复用，避免重复计费
+        # 长文生成（max_tokens=8192：10+ 页详细大纲 + 视觉字段可能超过 4096，被截断即 JSON 非法）
+        # F10 缓存：相同 prompt 命中 Redis 直接复用，避免重复计费（仅缓存解析成功的响应）
         from app.services.llm_service import get_llm_cache, set_llm_cache
 
         cached = await get_llm_cache("ppt_outline", prompt)
-        if cached:
-            full_response = cached
-        else:
-            full_response = await self._llm_generate(
-                prompt, retrieved_docs, max_tokens=4096, scene="ppt_outline"
+        full_response = cached if cached else await self._llm_generate(
+            prompt, retrieved_docs, max_tokens=8192, scene="ppt_outline"
+        )
+
+        # 解析JSON（LLM 可能返回纯 JSON 或 ```json 代码块包裹，做容错提取）
+        outline_data = self._extract_json(full_response)
+
+        # 首次解析失败：LLM 可能返回截断/含多余字符的非标准 JSON，追加纠正提示重试一次
+        if outline_data is None:
+            retry_prompt = (
+                prompt
+                + "\n\n【纠正】你上一次返回的内容不是完整合法的 JSON（可能被截断或包含多余字符）。"
+                "请重新输出，只返回一个完整的合法 JSON 对象，不要使用 Markdown 代码块、不要添加解释文字，"
+                "且必须以 } 结束。"
             )
+            full_response = await self._llm_generate(
+                retry_prompt, retrieved_docs, max_tokens=8192, scene="ppt_outline"
+            )
+            outline_data = self._extract_json(full_response)
+            if outline_data is not None:
+                await set_llm_cache("ppt_outline", prompt, full_response)
+        elif not cached:
+            # 未命中缓存且首次解析成功：写缓存供后续复用
             await set_llm_cache("ppt_outline", prompt, full_response)
 
-        # 解析JSON并校验结构（LLM 可能返回纯 JSON 或 ```json 代码块包裹，做容错提取）
-        outline_data = self._extract_json(full_response)
         if outline_data is None:
-            logger.error("PPT outline JSON 解析失败，原始返回头部: {}", full_response[:800])
+            logger.error(
+                "PPT outline JSON 解析失败，返回长度: {}，原始返回头部: {}",
+                len(full_response or ""),
+                (full_response or "")[:800],
+            )
             raise BizException(3003, "PPT大纲生成失败：AI返回格式不正确")
 
         # 校验大纲结构
