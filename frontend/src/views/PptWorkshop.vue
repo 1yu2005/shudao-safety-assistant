@@ -75,17 +75,29 @@
               placeholder="特殊要求，如：重点突出防护措施、包含案例等"
             />
           </el-form-item>
+          
+          <el-form-item label="生成引擎">
+            <el-radio-group v-model="step1Form.engine">
+              <el-radio value="auto">自动（推荐）</el-radio>
+              <el-radio
+                value="qianfan"
+                :disabled="!quotaInfo?.configured || (quotaInfo?.remaining ?? 0) <= 0"
+              >
+                百度 AI 引擎
+                <el-text v-if="quotaInfo?.configured" type="info" size="small">
+                  （今日剩余 {{ quotaInfo.remaining }} 次）
+                </el-text>
+              </el-radio>
+              <el-radio value="local">本地渲染</el-radio>
+            </el-radio-group>
+          </el-form-item>
         </el-form>
         
-        <!-- 生成引擎与额度提示（百度 AI 主引擎 / 本地渲染兜底） -->
+        <!-- 生成引擎与额度提示（随用户选择动态展示） -->
         <el-alert
           v-if="quotaInfo"
-          :title="quotaInfo.engine === 'qianfan'
-            ? `本次生成将使用百度 AI 排版引擎（今日剩余免费额度 ${quotaInfo.remaining} 次）`
-            : quotaInfo.configured
-              ? '今日百度 AI 免费额度已用完，将自动切换本地渲染引擎'
-              : '百度 AI 引擎不可用，将使用本地渲染引擎'"
-          :type="quotaInfo.engine === 'qianfan' ? 'info' : 'warning'"
+          :title="engineTipText"
+          :type="engineTipType"
           :closable="false"
           show-icon
         />
@@ -186,8 +198,8 @@
             <h3>{{ currentProject?.title }}</h3>
             <el-text type="info">预计需要 2-5 分钟</el-text>
             <div v-if="quotaInfo" class="engine-tip">
-              <el-tag :type="quotaInfo.engine === 'qianfan' ? 'success' : 'info'" size="small">
-                {{ quotaInfo.engine === 'qianfan' ? '百度 AI 引擎' : '本地渲染引擎' }}
+              <el-tag :type="engineTagType" size="small">
+                {{ engineTagText }}
               </el-tag>
             </div>
           </div>
@@ -293,7 +305,7 @@ import {
   deleteProject,
   getPptQuota,
 } from '@/api/ppt'
-import type { PptQuotaInfo } from '@/api/ppt'
+import type { PptQuotaInfo, PptEngine } from '@/api/ppt'
 
 // 定义项目数据类型
 interface PptProject {
@@ -331,6 +343,49 @@ const statusPolling = ref<any>(null)
 // 百度 AI PPT 引擎当日额度（onMounted 与确认生成时刷新）
 const quotaInfo = ref<PptQuotaInfo | null>(null)
 
+// 引擎提示文案与类型（随用户选择动态展示）
+const engineTipText = computed(() => {
+  if (!quotaInfo.value) return ''
+  const engine = step1Form.engine
+  if (engine === 'qianfan') {
+    return quotaInfo.value.configured
+      ? `将强制使用百度 AI 排版引擎（今日剩余免费额度 ${quotaInfo.value.remaining} 次）`
+      : '百度 AI 引擎不可用（未配置 API Key），请选择其他引擎'
+  }
+  if (engine === 'local') {
+    return '将使用本地渲染引擎（不消耗百度 AI 免费额度）'
+  }
+  return quotaInfo.value.engine === 'qianfan'
+    ? `自动模式：优先使用百度 AI 排版引擎（今日剩余免费额度 ${quotaInfo.value.remaining} 次），失败自动回退本地渲染`
+    : quotaInfo.value.configured
+      ? '自动模式：今日百度 AI 免费额度已用完，将使用本地渲染引擎'
+      : '自动模式：百度 AI 引擎不可用，将使用本地渲染引擎'
+})
+
+const engineTipType = computed(() => {
+  if (!quotaInfo.value) return 'info'
+  if (step1Form.engine === 'qianfan') {
+    return quotaInfo.value.configured && quotaInfo.value.remaining > 0 ? 'info' : 'warning'
+  }
+  if (step1Form.engine === 'local') return 'info'
+  return quotaInfo.value.engine === 'qianfan' ? 'info' : 'warning'
+})
+
+// 步骤3 生成中引擎标签（展示用户选择的引擎，实际回退情况由进度 detail 提示）
+const engineTagText = computed(() => {
+  const engine = step1Form.engine
+  if (engine === 'qianfan') return '百度 AI 引擎（强制）'
+  if (engine === 'local') return '本地渲染引擎'
+  return quotaInfo.value?.engine === 'qianfan' ? '百度 AI 引擎（自动）' : '本地渲染引擎（自动）'
+})
+
+const engineTagType = computed(() => {
+  const engine = step1Form.engine
+  if (engine === 'qianfan') return 'success'
+  if (engine === 'local') return 'info'
+  return quotaInfo.value?.engine === 'qianfan' ? 'success' : 'info'
+})
+
 // ========== 步骤1表单 ==========
 const step1FormRef = ref()
 const step1Form = reactive({
@@ -338,7 +393,8 @@ const step1Form = reactive({
   keywords: '',
   slideCount: 10,
   template: 'business_blue',
-  extraRequirements: ''
+  extraRequirements: '',
+  engine: 'auto' as PptEngine
 })
 
 const step1Rules = {
@@ -410,7 +466,8 @@ const handleStep1Submit = async () => {
       keywords,
       template: step1Form.template,
       slide_count: step1Form.slideCount,
-      extra_requirements: step1Form.extraRequirements
+      extra_requirements: step1Form.extraRequirements,
+      engine: step1Form.engine
     })
     
     // 拦截器已解包，response.data 即 {project_id, title, outline}

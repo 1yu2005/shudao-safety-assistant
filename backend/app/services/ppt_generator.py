@@ -18,7 +18,7 @@ import httpx
 from loguru import logger
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.shapes import MSO_SHAPE, PP_PLACEHOLDER
 from pptx.enum.text import PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
@@ -221,14 +221,19 @@ class PPTGenerator:
             # 保存实例引用：渲染方法需读取页面尺寸/母版信息（5.7 前置要求）
             self.prs = prs
 
+            # 删除模板自带示例页：完整模板的示例页为文本框（非占位符），
+            # 复用会导致内容无法填充；统一按布局新建页，背景/装饰由母版继承
+            sldIdLst = prs.slides._sldIdLst
+            for sldId in list(sldIdLst):
+                rId = sldId.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')
+                prs.part.drop_rel(rId)
+                sldIdLst.remove(sldId)
+
             slides = outline.get("slides", [])
             for i, slide_data in enumerate(slides):
-                if i >= len(prs.slides):
-                    # 模板页面不够 → 按当前模板布局新建页
-                    layout = self._get_best_layout(prs, template_id, slide_data["layout"])
-                    slide = prs.slides.add_slide(layout)
-                else:
-                    slide = prs.slides[i]
+                # 按当前模板布局新建页
+                layout = self._get_best_layout(prs, template_id, slide_data["layout"])
+                slide = prs.slides.add_slide(layout)
 
                 # 渲染页面内容（不同 layout 走不同渲染分支）
                 self._render_slide(slide, slide_data, template_id)
@@ -333,15 +338,19 @@ class PPTGenerator:
         run.font.bold = True
         run.font.color.rgb = self._color(palette, "primary")
 
-        for line in (body or "").split("\n"):
-            if not line.strip():
-                continue
-            p2 = tf.add_paragraph()
-            run2 = p2.add_run()
-            run2.text = line.strip()
-            run2.font.size = Pt(14)
-            run2.font.color.rgb = self._color(palette, "text")
-            p2.line_spacing = 1.3
+        # 正文行：卡片高度固定，不扩展高度，仅缩字号/截断（expand_height=False）
+        body_lines = [l.strip() for l in (body or "").split("\n") if l.strip()]
+        if body_lines:
+            shown_body, fs_body, ls_body = self._fit_text(
+                card_shape, body_lines, 14, line_spacing=1.3, expand_height=False
+            )
+            for line in shown_body:
+                p2 = tf.add_paragraph()
+                run2 = p2.add_run()
+                run2.text = line
+                run2.font.size = Pt(fs_body)
+                run2.font.color.rgb = self._color(palette, "text")
+                p2.line_spacing = ls_body
 
     def _match_icon(self, title: str):
         """根据标题关键词匹配 emoji 图标（5.6 §8），无匹配返回 None"""
@@ -367,14 +376,40 @@ class PPTGenerator:
                                x: float = 0.5, w: float = 9.0,
                                start_top: float = 1.7, card_h: float = 0.85,
                                gap: float = 0.18):
-        """将要点列表渲染为纵向堆叠的卡片（5.5 emphasis_points → 5.6 卡片渲染）"""
-        for i, point in enumerate(points):
+        """将要点列表渲染为纵向堆叠的卡片（5.5 emphasis_points → 5.6 卡片渲染）。
+
+        溢出处理：按页面高度计算可容纳卡片数，超出部分截断（底部保留 0.3 英寸边距）。
+        """
+        # 页面高度（英寸），用于计算可容纳卡片数
+        page_height_in = (self.prs.slide_height / 12700.0 / 72.0) if self.prs else 7.5
+        bottom_margin = 0.3
+        max_cards = 0
+        y = start_top
+        while y + card_h <= page_height_in - bottom_margin:
+            max_cards += 1
+            y += card_h + gap
+        if max_cards <= 0:
+            max_cards = 1
+
+        if len(points) > max_cards:
+            logger.warning(
+                "要点卡片数 {} 超过页面可容纳 {} 张，已截断: {}",
+                len(points), max_cards, slide.name,
+            )
+
+        for i, point in enumerate(points[:max_cards]):
             y = start_top + i * (card_h + gap)
             self._render_card(slide, x, y, w, card_h, point, "", palette)
 
     def _add_title_divider(self, slide, palette: dict):
         """标题占位符下方画一条细分割线（secondary 颜色），分隔标题与正文（5.8 P1-3：间距加大到 0.35 英寸）"""
         title_shape = slide.shapes.title
+        if not title_shape:
+            # 兼容自绘标题（business_red 等模板无 idx0 标题占位符时 _ensure_title 自绘）
+            for shape in slide.shapes:
+                if shape.name == "TITLE_FALLBACK":
+                    title_shape = shape
+                    break
         if not title_shape:
             return
         top = title_shape.top + title_shape.height + Inches(0.35)
@@ -389,28 +424,38 @@ class PPTGenerator:
     def _fill_lines_with_emphasis(self, shape, lines: List[str], palette: dict,
                                   font_size: int = 18, bullet: bool = False,
                                   color: RGBColor = None):
-        """填充多行文本；识别【警告】/【重点】前缀并用 highlight 色加粗显示"""
+        """填充多行文本；识别【警告】/【重点】前缀并用 highlight 色加粗显示。
+
+        溢出处理：统一走 _fit_text（缩字号 → 截断 + 省略号）。
+        """
         tf = shape.text_frame
         tf.word_wrap = True
         tf.clear()
 
-        for i, line in enumerate(lines):
-            p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
-            p.line_spacing = 1.5
-            text = line.strip()
-            if bullet:
-                text = "• " + text
+        raw_lines = [l.strip() for l in lines if l.strip()]
+        if not raw_lines:
+            return
+        if bullet:
+            raw_lines = ["• " + l for l in raw_lines]
 
-            if text.startswith("【警告】") or text.startswith("【重点】"):
+        shown_lines, final_font_size, line_spacing = self._fit_text(
+            shape, raw_lines, font_size, line_spacing=1.5
+        )
+
+        for i, line in enumerate(shown_lines):
+            p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            p.line_spacing = line_spacing
+
+            if line.startswith("【警告】") or line.startswith("【重点】"):
                 run = p.add_run()
-                run.text = text
-                run.font.size = Pt(font_size)
+                run.text = line
+                run.font.size = Pt(final_font_size)
                 run.font.bold = True
                 run.font.color.rgb = self._color(palette, "highlight")
             else:
                 run = p.add_run()
-                run.text = text
-                run.font.size = Pt(font_size)
+                run.text = line
+                run.font.size = Pt(final_font_size)
                 run.font.color.rgb = color or self._color(palette, "text")
 
     def _insert_image_placeholder(self, slide, image_position: str, palette: dict):
@@ -456,7 +501,9 @@ class PPTGenerator:
 
             slide_width, slide_height = self.prs.slide_width, self.prs.slide_height
             if image_position == "full":
-                slide.shapes.add_picture(tmp_path, Inches(0), Inches(0), slide_width, slide_height)
+                pic = slide.shapes.add_picture(tmp_path, Inches(0), Inches(0), slide_width, slide_height)
+                # 全屏封面图作为背景置底，避免盖住标题/副标题/色块/品牌条
+                self._move_to_back(pic)
             elif image_position == "left":
                 slide.shapes.add_picture(
                     tmp_path, Inches(0), Inches(0),
@@ -474,11 +521,66 @@ class PPTGenerator:
             if tmp_path and os.path.exists(tmp_path):
                 os.remove(tmp_path)
 
+    # ---------- 占位符统一重排（本地渲染质量优化） ----------
+    # 各布局的标准占位符位置（英寸，页面 13.33x7.5）。
+    # 空壳模板（business_blue/safety_orange/tech_green，0 页无版式）的占位符位置不合理：
+    # 标题仅 9 英寸宽（页面 13.3）、目录页标题在页面底部、内容区右侧大片空白、封面标题与
+    # 右侧色块重叠。渲染代码不再依赖模板占位符原始位置，统一重排到与自绘装饰（背景色/
+    # 分割线/右侧色块/品牌条）协调的标准位置，保证所有模板渲染效果一致。
+    _LAYOUT_PLACEHOLDER_RECTS = {
+        # 封面：标题/副标题收窄到左侧 65% 区域（右侧 8.7" 起为色块），避免重叠
+        "title": {0: (0.5, 2.0, 7.5, 1.5), 1: (0.5, 3.8, 7.5, 2.0)},
+        # 目录：标题移到顶部，正文全页宽（标题底 1.4 + 分割线 0.35 + 间距 0.2）
+        "contents": {0: (0.5, 0.4, 12.3, 1.0), 1: (0.5, 1.95, 12.3, 5.0)},
+        # 单栏：标题/正文全页宽
+        "content": {0: (0.5, 0.4, 12.3, 1.0), 1: (0.5, 1.95, 12.3, 5.0)},
+        # 双栏：两栏铺满全页宽
+        "two_content": {0: (0.5, 0.4, 12.3, 1.0), 1: (0.5, 1.95, 6.0, 5.0), 2: (6.8, 1.95, 6.0, 5.0)},
+        # 结束页：标题/正文居中偏上
+        "end": {0: (0.5, 2.5, 12.3, 1.5), 1: (0.5, 4.2, 12.3, 2.0)},
+        # 图文分栏：仅重排标题（正文由 _render_split_slide 按文字侧区域重排）
+        "split": {0: (0.5, 0.4, 12.3, 1.0)},
+        # 金句/数据：标题/正文全页宽
+        "quote": {0: (0.5, 0.4, 12.3, 1.0), 1: (0.5, 1.95, 12.3, 5.0)},
+        "data": {0: (0.5, 0.4, 12.3, 1.0), 1: (0.5, 1.95, 12.3, 5.0)},
+        # 人物/对比：代码自绘，仅重排标题
+        "profile": {0: (0.5, 0.4, 12.3, 1.0)},
+        "comparison": {0: (0.5, 0.4, 12.3, 1.0)},
+    }
+
+    def _reposition_placeholders(self, slide, layout_key: str):
+        """按布局类型统一重排占位符位置，适配 13.33x7.5 页面与自绘装饰。
+
+        空壳模板占位符位置不合理（标题窄/目录标题在底部/内容区右侧空白），
+        完整模板位置合理但统一重排后效果一致，避免依赖模板布局。
+        """
+        rects = self._LAYOUT_PLACEHOLDER_RECTS.get(layout_key)
+        if not rects:
+            return
+        for idx, (l, t, w, h) in rects.items():
+            ph = self._get_placeholder(slide, idx)
+            if ph is not None:
+                ph.left = int(Inches(l))
+                ph.top = int(Inches(t))
+                ph.width = int(Inches(w))
+                ph.height = int(Inches(h))
+
+    def _move_to_back(self, shape):
+        """将形状移到最底层（z-order 最底），用于全屏封面图作为背景，避免盖住标题文字"""
+        sp = shape._element
+        spTree = sp.getparent()
+        spTree.remove(sp)
+        # spTree 结构: nvGrpSpPr(0), grpSpPr(1), 之后才是图形元素 → 插入 index 2 即最底层
+        spTree.insert(2, sp)
+
     # ---------- 渲染分发 ----------
     def _render_slide(self, slide, slide_data: Dict, template_id: str):
         """按布局类型分发渲染（5.7 扩展为 10 种布局；未知布局回退 content）"""
         layout_key = slide_data.get("layout", "content")
         palette = self._get_palette(template_id)
+
+        # 统一重排占位符位置（本地渲染质量优化：不依赖模板布局）
+        self._reposition_placeholders(slide, layout_key)
 
         # 统一清洗 LLM 输出残留的 Markdown 标记（5.8 P0-1）
         # 大纲与逐页生成的内容都可能带 ** /* 等标记，在渲染入口收口清洗，覆盖所有来源
@@ -523,16 +625,26 @@ class PPTGenerator:
         content = slide_data.get("content", "")
         lines = [l.strip() for l in content.split("\n") if l.strip()]
 
-        if slide.shapes.title:
-            title = slide.shapes.title
-            title.text = lines[0] if lines else content
-            self._format_shape(title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
+        title = self._ensure_title(slide, palette)
+        title.text = lines[0] if lines else content
+        self._format_shape(title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
 
-        # 副标题占位符（idx=1）
+        # 副标题占位符（idx=1）：多行/超长时走 _fit_text 缩字号/截断
         subtitle = self._get_placeholder(slide, idx=1)
         if subtitle and len(lines) > 1:
-            subtitle.text = lines[1]
-            self._format_shape(subtitle, 24, False, self._color(palette, "text"), PP_ALIGN.LEFT)
+            sub_lines = lines[1:]
+            shown_sub, fs_sub, ls_sub = self._fit_text(
+                subtitle, sub_lines, 24, line_spacing=1.3
+            )
+            tf_sub = subtitle.text_frame
+            tf_sub.clear()
+            for i, line in enumerate(shown_sub):
+                p_sub = tf_sub.paragraphs[0] if i == 0 else tf_sub.add_paragraph()
+                p_sub.alignment = PP_ALIGN.LEFT
+                p_sub.line_spacing = ls_sub
+                run_sub = p_sub.add_run()
+                run_sub.text = line
+                self._apply_font(run_sub, fs_sub, False, self._color(palette, "text"))
 
         # 右侧大色块（accent 颜色，占右侧 35% 宽度）
         slide_width = self.prs.slide_width
@@ -571,13 +683,13 @@ class PPTGenerator:
         content = slide_data.get("content", "")
         lines = [l.strip() for l in content.split("\n") if l.strip()]
 
-        if slide.shapes.title:
-            slide.shapes.title.text = "目录"
-            self._format_shape(slide.shapes.title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
+        title = self._ensure_title(slide, palette)
+        title.text = "目录"
+        self._format_shape(title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
 
         self._add_title_divider(slide, palette)
 
-        body = self._get_body_placeholder(slide)
+        body = self._ensure_body(slide)
         if body:
             self._fill_lines(body, lines[:6], 20, False, self._color(palette, "text"))
 
@@ -592,9 +704,9 @@ class PPTGenerator:
         title_text = slide_data.get("title") or (lines[0] if lines else "标题")
         body_raw = raw_lines if slide_data.get("title") else (raw_lines[1:] if len(lines) > 1 else raw_lines)
 
-        if slide.shapes.title:
-            slide.shapes.title.text = title_text
-            self._format_shape(slide.shapes.title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
+        title = self._ensure_title(slide, palette)
+        title.text = title_text
+        self._format_shape(title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
 
         # 标题左侧 emoji 图标（5.6 §8：按标题关键词匹配，无匹配则跳过）
         icon = self._match_icon(title_text)
@@ -610,7 +722,7 @@ class PPTGenerator:
 
         # 无 emphasis_points → 板块化正文（5.8 P0-2 pipe 表格 + P1-4 板块化）
         table_cells, rest_raw = self._extract_pipe_table(body_raw)
-        body = self._get_body_placeholder(slide)
+        body = self._ensure_body(slide)
         if body:
             if table_cells:
                 self._render_pipe_table(slide, table_cells, palette)
@@ -656,7 +768,12 @@ class PPTGenerator:
         return (table if len(table) >= 2 else []), rest
 
     def _render_pipe_table(self, slide, cells: List[List[str]], palette: dict, top=None):
-        """渲染 Markdown pipe 表格为真 PPT 表格：表头 primary 底白字 + 偶数行浅底纹（5.8 P0-2）"""
+        """渲染 Markdown pipe 表格为真 PPT 表格：表头 primary 底白字 + 偶数行浅底纹（5.8 P0-2）。
+
+        溢出处理：
+        1. 单元格长文本限制长度（默认 40 字符，超出截断 + 省略号），避免撑爆行高
+        2. 按各列内容最大长度分配列宽（长内容列更宽），避免窄列换行过多
+        """
         rows = min(len(cells), 6)
         cols = max(len(r) for r in cells)
         if top is None:
@@ -672,10 +789,33 @@ class PPTGenerator:
         except Exception:
             pass
 
+        # 单元格文本限长（含表头），超出截断 + 省略号
+        MAX_CELL_CHARS = 40
+        truncated = []
+        for r in range(rows):
+            row_cells = []
+            for c in range(cols):
+                raw = cells[r][c] if c < len(cells[r]) else ""
+                raw = raw.replace("\n", " ").strip()
+                if len(raw) > MAX_CELL_CHARS:
+                    raw = raw[:MAX_CELL_CHARS] + "…"
+                row_cells.append(raw)
+            truncated.append(row_cells)
+
+        # 按内容长度分配列宽：每列取该列最大字符数，按比例分配总宽
+        col_max_chars = [0] * cols
+        for r in range(rows):
+            for c in range(cols):
+                col_max_chars[c] = max(col_max_chars[c], len(truncated[r][c]))
+        total_chars = max(1, sum(col_max_chars))
+        for c in range(cols):
+            ratio = col_max_chars[c] / total_chars
+            table.columns[c].width = int(width * ratio)
+
         for r in range(rows):
             for c in range(cols):
                 cell = table.cell(r, c)
-                cell.text = cells[r][c] if c < len(cells[r]) else ""
+                cell.text = truncated[r][c]
                 for paragraph in cell.text_frame.paragraphs:
                     paragraph.alignment = PP_ALIGN.CENTER if r == 0 else PP_ALIGN.LEFT
                     for run in paragraph.runs:
@@ -695,29 +835,43 @@ class PPTGenerator:
 
         每个板块（按空行分割）若含多行，首行视为板块标题：加粗 + primary 色；
         其余行按正文处理，识别【警告】/【重点】高亮。
+        溢出处理：统一走 _fit_text（缩字号 → 截断 + 省略号）。
         """
         tf = shape.text_frame
         tf.word_wrap = True
         tf.clear()
         first = tf.paragraphs[0]
-        para_idx = 0
+
+        # 展平为 (文本, 是否板块标题) 列表
+        flat = []
         for section in sections:
             slines = [l.strip() for l in section.split("\n") if l.strip()]
             if not slines:
                 continue
             for li, line in enumerate(slines):
-                p = first if para_idx == 0 else tf.add_paragraph()
-                para_idx += 1
-                p.line_spacing = 1.4
-                run = p.add_run()
-                run.text = line
-                if len(slines) > 1 and li == 0:
-                    # 板块标题：加粗 + primary 色
-                    self._apply_font(run, font_size + 2, True, self._color(palette, "primary"))
-                elif line.startswith("【警告】") or line.startswith("【重点】"):
-                    self._apply_font(run, font_size, True, self._color(palette, "highlight"))
-                else:
-                    self._apply_font(run, font_size, False, self._color(palette, "text"))
+                flat.append((line, len(slines) > 1 and li == 0))
+
+        if not flat:
+            return
+
+        lines = [f[0] for f in flat]
+        shown_lines, final_font_size, line_spacing = self._fit_text(
+            shape, lines, font_size, line_spacing=1.4
+        )
+
+        for i, line in enumerate(shown_lines):
+            p = first if i == 0 else tf.add_paragraph()
+            p.line_spacing = line_spacing
+            run = p.add_run()
+            run.text = line
+            is_title = flat[i][1] if i < len(flat) else False
+            if is_title:
+                # 板块标题：加粗 + primary 色
+                self._apply_font(run, final_font_size + 2, True, self._color(palette, "primary"))
+            elif line.startswith("【警告】") or line.startswith("【重点】"):
+                self._apply_font(run, final_font_size, True, self._color(palette, "highlight"))
+            else:
+                self._apply_font(run, final_font_size, False, self._color(palette, "text"))
 
     def _render_two_content_slide(self, slide, slide_data: Dict, palette: dict):
         """内容页（双栏）：标题 + 分割线 + 左/右两栏正文（识别【警告】/【重点】高亮）"""
@@ -728,9 +882,9 @@ class PPTGenerator:
         title_text = slide_data.get("title") or (lines[0] if lines else "标题")
         body_lines = lines if slide_data.get("title") else (lines[1:] if len(lines) > 1 else lines)
 
-        if slide.shapes.title:
-            slide.shapes.title.text = title_text
-            self._format_shape(slide.shapes.title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
+        title = self._ensure_title(slide, palette)
+        title.text = title_text
+        self._format_shape(title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
 
         self._add_title_divider(slide, palette)
 
@@ -739,11 +893,10 @@ class PPTGenerator:
 
         left_box = self._get_placeholder(slide, idx=1)
         right_box = self._get_placeholder(slide, idx=2)
-
-        # 两栏占位符相对母版下移，与下移后的分割线对齐（5.8 P1-3）
-        for box in (left_box, right_box):
-            if box:
-                box.top = int(box.top + Inches(0.35))
+        if left_box is None:
+            left_box = self._ensure_body(slide, top=1.95, height=5.0, left=0.5, width=6.0)
+        if right_box is None:
+            right_box = self._ensure_body(slide, top=1.95, height=5.0, left=6.8, width=6.0)
 
         if left_box:
             self._fill_lines_with_emphasis(left_box, left_lines[:4], palette, 16)
@@ -753,14 +906,19 @@ class PPTGenerator:
     def _render_end_slide(self, slide, slide_data: Dict, palette: dict):
         """结束页：谢谢 + 落款"""
         content = slide_data.get("content", "")
-        if slide.shapes.title:
-            slide.shapes.title.text = "谢谢"
-            self._format_shape(slide.shapes.title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.CENTER)
+        title = self._ensure_title(slide, palette)
+        title.text = "谢谢"
+        self._format_shape(title, TITLE_FONT_SIZE, True, self._color(palette, "primary"), PP_ALIGN.CENTER)
 
-        body = self._get_body_placeholder(slide)
-        if body:
-            body.text = content
-            self._format_shape(body, 20, False, self._color(palette, "text"), PP_ALIGN.CENTER)
+        body = self._ensure_body(slide, top=4.2, height=2.0)
+        body.text = content
+        self._format_shape(body, 20, False, self._color(palette, "text"), PP_ALIGN.CENTER)
+
+        # 删除结束页多余占位符（end 布局映射到 Comparison 母版，idx>=2 占位符残留空框）
+        for idx in range(2, 6):
+            extra = self._get_placeholder(slide, idx)
+            if extra is not None:
+                extra._element.getparent().remove(extra._element)
 
     # ---------- 新布局渲染（5.7：split / quote / data / profile / comparison） ----------
     def _render_split_slide(self, slide, slide_data: Dict, palette: dict):
@@ -770,9 +928,9 @@ class PPTGenerator:
         emphasis_points = slide_data.get("emphasis_points")
 
         # 1. 标题 + 分割线
-        if slide.shapes.title:
-            slide.shapes.title.text = slide_data.get("title", "标题")
-            self._format_shape(slide.shapes.title, 32, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
+        title = self._ensure_title(slide, palette)
+        title.text = slide_data.get("title", "标题")
+        self._format_shape(title, 32, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
 
         self._add_title_divider(slide, palette)
 
@@ -816,22 +974,23 @@ class PPTGenerator:
         content = slide_data.get("content", "")
 
         # 1. 标题
-        if slide.shapes.title:
-            slide.shapes.title.text = slide_data.get("title", "金句")
-            self._format_shape(slide.shapes.title, 24, True, self._color(palette, "secondary"), PP_ALIGN.LEFT)
+        title = self._ensure_title(slide, palette)
+        title.text = slide_data.get("title", "金句")
+        self._format_shape(title, 24, True, self._color(palette, "secondary"), PP_ALIGN.LEFT)
 
-        # 2. 金句正文（28pt、secondary、斜体、左对齐）
-        body = self._get_body_placeholder(slide)
+        # 2. 金句正文（28pt、secondary、斜体、左对齐）；多行/超长走 _fit_text 缩字号
+        body = self._ensure_body(slide)
         if body:
             lines = [l.strip() for l in content.split("\n") if l.strip()]
-            for i, line in enumerate(lines):
+            shown_lines, fs, ls = self._fit_text(body, lines, 28, line_spacing=1.3)
+            for i, line in enumerate(shown_lines):
                 p = body.text_frame.paragraphs[0] if i == 0 else body.text_frame.add_paragraph()
                 run = p.add_run()
                 run.text = line
-                run.font.size = Pt(28)
+                run.font.size = Pt(fs)
                 run.font.color.rgb = self._color(palette, "secondary")
                 run.font.italic = True
-                p.line_spacing = 1.3
+                p.line_spacing = ls
 
         # 3. 左侧大引号装饰
         quote_mark = slide.shapes.add_textbox(Inches(0.3), Inches(1.2), Inches(1.2), Inches(1.2))
@@ -848,9 +1007,9 @@ class PPTGenerator:
         slide_title = slide_data.get("title", "数据")
 
         # 1. 标题
-        if slide.shapes.title:
-            slide.shapes.title.text = slide_title
-            self._format_shape(slide.shapes.title, 32, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
+        title = self._ensure_title(slide, palette)
+        title.text = slide_title
+        self._format_shape(title, 32, True, self._color(palette, "primary"), PP_ALIGN.LEFT)
 
         self._add_title_divider(slide, palette)
 
@@ -878,16 +1037,21 @@ class PPTGenerator:
             desc_box = slide.shapes.add_textbox(Inches(0.5), Inches(3.0), Inches(9), Inches(2))
             tf2 = desc_box.text_frame
             tf2.word_wrap = True
-            for i, line in enumerate(description.split("\n")):
+            desc_lines = [l.strip() for l in description.split("\n") if l.strip()]
+            shown_desc, fs_desc, ls_desc = self._fit_text(
+                desc_box, desc_lines, 18, line_spacing=1.3
+            )
+            for i, line in enumerate(shown_desc):
                 p2 = tf2.paragraphs[0] if i == 0 else tf2.add_paragraph()
                 run2 = p2.add_run()
                 run2.text = line
-                run2.font.size = Pt(18)
+                run2.font.size = Pt(fs_desc)
                 run2.font.color.rgb = self._color(palette, "text")
                 p2.alignment = PP_ALIGN.CENTER
+                p2.line_spacing = ls_desc
         else:
             # 最终回退普通内容页
-            body = self._get_body_placeholder(slide)
+            body = self._ensure_body(slide)
             if body:
                 self._fill_lines(body, lines, BODY_FONT_SIZE, False, self._color(palette, "text"))
 
@@ -974,13 +1138,17 @@ class PPTGenerator:
             bio_box = slide.shapes.add_textbox(text_left, Inches(2.2), text_width, Inches(3))
             tf_bio = bio_box.text_frame
             tf_bio.word_wrap = True
-            for i, line in enumerate(bio.split("\n")):
+            bio_lines = [l.strip() for l in bio.split("\n") if l.strip()]
+            shown_bio, fs_bio, ls_bio = self._fit_text(
+                bio_box, bio_lines, 16, line_spacing=1.4
+            )
+            for i, line in enumerate(shown_bio):
                 p_bio = tf_bio.paragraphs[0] if i == 0 else tf_bio.add_paragraph()
                 run_bio = p_bio.add_run()
                 run_bio.text = line
-                run_bio.font.size = Pt(16)
+                run_bio.font.size = Pt(fs_bio)
                 run_bio.font.color.rgb = self._color(palette, "text")
-                p_bio.line_spacing = 1.4
+                p_bio.line_spacing = ls_bio
 
     def _render_comparison_slide(self, slide, slide_data: Dict, palette: dict):
         """comparison 布局：左右两个圆角矩形色块对比（content 用 --- 分隔左右）"""
@@ -1015,19 +1183,22 @@ class PPTGenerator:
             tf_left.margin_left = Inches(0.2)
             tf_left.margin_right = Inches(0.2)
             tf_left.margin_top = Inches(0.2)
-            p = tf_left.paragraphs[0]
-            run = p.add_run()
-            run.text = left_lines[0]
-            run.font.size = Pt(24)
-            run.font.bold = True
-            run.font.color.rgb = self._color(palette, "primary")
-            for line in left_lines[1:]:
-                p2 = tf_left.add_paragraph()
-                run2 = p2.add_run()
-                run2.text = line
-                run2.font.size = Pt(16)
-                run2.font.color.rgb = self._color(palette, "text")
-                p2.line_spacing = 1.3
+            # 色块高度固定，不扩展高度：全部行走 _fit_text 缩字号/截断
+            shown_left, fs_left, ls_left = self._fit_text(
+                left_block, left_lines, 16, line_spacing=1.3, expand_height=False
+            )
+            for i, line in enumerate(shown_left):
+                p = tf_left.paragraphs[0] if i == 0 else tf_left.add_paragraph()
+                run = p.add_run()
+                run.text = line
+                if i == 0:
+                    run.font.size = Pt(fs_left)
+                    run.font.bold = True
+                    run.font.color.rgb = self._color(palette, "primary")
+                else:
+                    run.font.size = Pt(fs_left)
+                    run.font.color.rgb = self._color(palette, "text")
+                p.line_spacing = ls_left
 
         # 2. 右侧色块（accent 描边）
         right_block = slide.shapes.add_shape(
@@ -1046,19 +1217,22 @@ class PPTGenerator:
             tf_right.margin_left = Inches(0.2)
             tf_right.margin_right = Inches(0.2)
             tf_right.margin_top = Inches(0.2)
-            p = tf_right.paragraphs[0]
-            run = p.add_run()
-            run.text = right_lines[0]
-            run.font.size = Pt(24)
-            run.font.bold = True
-            run.font.color.rgb = self._color(palette, "accent")
-            for line in right_lines[1:]:
-                p2 = tf_right.add_paragraph()
-                run2 = p2.add_run()
-                run2.text = line
-                run2.font.size = Pt(16)
-                run2.font.color.rgb = self._color(palette, "text")
-                p2.line_spacing = 1.3
+            # 色块高度固定，不扩展高度：全部行走 _fit_text 缩字号/截断
+            shown_right, fs_right, ls_right = self._fit_text(
+                right_block, right_lines, 16, line_spacing=1.3, expand_height=False
+            )
+            for i, line in enumerate(shown_right):
+                p = tf_right.paragraphs[0] if i == 0 else tf_right.add_paragraph()
+                run = p.add_run()
+                run.text = line
+                if i == 0:
+                    run.font.size = Pt(fs_right)
+                    run.font.bold = True
+                    run.font.color.rgb = self._color(palette, "accent")
+                else:
+                    run.font.size = Pt(fs_right)
+                    run.font.color.rgb = self._color(palette, "text")
+                p.line_spacing = ls_right
 
     def _insert_split_image(self, slide, image_position: str, palette: dict, slide_data: Dict = None):
         """split 布局配图区：5.6 起尝试通义万相文生图；失败降级浅色占位框"""
@@ -1131,74 +1305,78 @@ class PPTGenerator:
         return int(font_size * line_spacing * 1.2 * num_lines * 12700 / 72)
 
     # ---------- 文本填充与溢出处理 ----------
-    def _fill_lines(self, shape, lines: List[str], font_size: int, bold: bool, color: RGBColor):
-        """将多行文本填入占位符；增强溢出检测和处理逻辑。
+    def _fit_text(
+        self,
+        shape,
+        lines: List[str],
+        font_size: int,
+        line_spacing: float = None,
+        max_lines: int = None,
+        min_font_size: int = None,
+        expand_height: bool = True,
+    ):
+        """通用文本溢出处理（抽象自 _fill_lines，供所有渲染路径复用）。
 
-        改进点：
-        1. 单行超长检测：估算每行实际换行数，避免单行过长导致整体溢出
-        2. 迭代字号缩减：当总换行数超标时逐档下调字号（每次-2pt），而非单纯按行数比例缩放
-        3. 行间距自适应：字号≤14pt 时行距1.2，15-18pt 时 1.3，其余 1.5，避免小型文本浪费垂直空间
-        4. 文本框高度扩展：在不超出页面边界的前提下，允许占位符高度随内容增长
-        5. 截断+省略号：字号减至最小仍溢出时，按剩余容量截断最后一行并添加省略号
+        流程：估算每行换行数 → 总显示行超限时迭代缩字号（每次 -2pt，下限
+        min_font_size 或 MIN_FONT_SIZE）→ 仍溢出则按剩余容量截断最后一行并加
+        省略号 → 文本框高度扩展（expand_height=True 且不超出页面边界时）。
+
+        返回 (shown_lines, final_font_size, final_line_spacing)：
+        - shown_lines: 实际可容纳的文本行（可能被截断 + 省略号）
+        - final_font_size: 缩字号后的最终字号
+        - final_line_spacing: 自适应行距
+        调用方负责按自身样式写入 shown_lines。
         """
         if not lines:
-            return
+            return [], font_size, line_spacing or 1.5
 
         tf = shape.text_frame
         tf.word_wrap = True
-        tf.clear()
-        first_p = tf.paragraphs[0]
 
-        # 文本框宽度（pt）
-        box_width_emu = shape.width
-        box_width_pt = box_width_emu / 12700.0
-        box_height_emu = shape.height
-        box_height_pt = box_height_emu / 12700.0
-
+        # 文本框宽度/高度（pt）
+        box_width_pt = shape.width / 12700.0
+        box_height_pt = shape.height / 12700.0
         # 页面尺寸（用于判断是否可扩文本框）
-        page_height_pt = (self.prs.slide_height / 12700.0) if self.prs else 720.0  # 默认 10英寸
+        page_height_pt = (self.prs.slide_height / 12700.0) if self.prs else 720.0
 
-        # 由配置项提供的初步行数上限
-        max_lines = settings.MAX_LINES_PER_SLIDE
+        max_lines = max_lines or settings.MAX_LINES_PER_SLIDE
+        min_font_size = min_font_size or MIN_FONT_SIZE
 
-        # 自适应行距
-        if font_size <= 14:
-            line_spacing = 1.2
-        elif font_size <= 18:
-            line_spacing = 1.3
-        else:
-            line_spacing = 1.5
+        # 自适应行距（调用方未指定时）
+        if line_spacing is None:
+            if font_size <= 14:
+                line_spacing = 1.2
+            elif font_size <= 18:
+                line_spacing = 1.3
+            else:
+                line_spacing = 1.5
 
-        # 估算总换行数（每个输入行可能拆成多显示行）
-        total_wrap_lines = 0
-        line_wrap_counts = []
-        for line in lines:
-            wc = self._count_wrapped_lines(line, font_size, box_width_pt)
-            line_wrap_counts.append(wc)
-            total_wrap_lines += wc
+        def _calc_wrap(fs: int):
+            """估算给定字号下所有行的总显示行数与每行换行数"""
+            total = 0
+            counts = []
+            for line in lines:
+                wc = self._count_wrapped_lines(line, fs, box_width_pt)
+                counts.append(wc)
+                total += wc
+            return total, counts
 
+        total_wrap_lines, line_wrap_counts = _calc_wrap(font_size)
         current_font_size = font_size
         overflow = total_wrap_lines > max_lines
 
-        # 迭代缩减字号，直到总换行数 ≤ max_lines 或 hitting MIN_FONT_SIZE
+        # 迭代缩减字号，直到总换行数 ≤ max_lines 或命中 min_font_size
         if overflow:
             logger.warning(
                 "内容可能溢出页面（估算 {} 显示行 > {} 行上限，字号 {}pt），开始缩减字号: {}",
                 total_wrap_lines, max_lines, font_size, shape.name,
             )
-            while current_font_size > MIN_FONT_SIZE and total_wrap_lines > max_lines:
+            while current_font_size > min_font_size and total_wrap_lines > max_lines:
                 current_font_size -= 2
-                if current_font_size < MIN_FONT_SIZE:
-                    current_font_size = MIN_FONT_SIZE
-                # 重新估算换行数
-                total_wrap_lines = 0
-                line_wrap_counts = []
-                for line in lines:
-                    wc = self._count_wrapped_lines(line, current_font_size, box_width_pt)
-                    line_wrap_counts.append(wc)
-                    total_wrap_lines += wc
+                if current_font_size < min_font_size:
+                    current_font_size = min_font_size
+                total_wrap_lines, line_wrap_counts = _calc_wrap(current_font_size)
 
-            # 最终判断
             overflow = total_wrap_lines > max_lines
             if overflow:
                 logger.warning(
@@ -1216,32 +1394,56 @@ class PPTGenerator:
                     # 部分容量可用，截取能容纳的字符数
                     chars_per_display_line = max(1, int(box_width_pt / (current_font_size * 0.5)))
                     truncate_chars = max(1, chars_per_display_line * remaining_capacity - 3)
-                    if truncate_chars < 1:
-                        truncate_chars = 1
                     shown_lines.append(line[:truncate_chars] + "…")
-                # else: 已无容量，不再追加任何行，直接跳出
                 break
             else:
                 shown_lines.append(line)
                 accumulated += wc
 
+        # 文本框高度扩展：估算文本高度 > 当前框高且不超出页面时扩框
+        if shown_lines and expand_height:
+            total_height_pt = self._estimate_text_height(
+                current_font_size, line_spacing, len(shown_lines)
+            ) / 12700.0
+            if total_height_pt > box_height_pt:
+                # 可扩到的最大高度（不超出页面边界，保留 0.3 英寸底边距）
+                max_box_height_pt = page_height_pt - 0.3 * 72
+                new_box_height_pt = min(total_height_pt + 0.15 * 72, max_box_height_pt)
+                new_box_height_emu = int(new_box_height_pt * 12700)
+                if new_box_height_emu > shape.height:
+                    shape.height = new_box_height_emu
+                    logger.debug(
+                        "文本框高度已从 {} 扩展至 {}emu（估算文本高度 {}pt）",
+                        box_height_pt * 12700, new_box_height_emu, total_height_pt,
+                    )
+
+        return shown_lines, current_font_size, line_spacing
+
+    def _fill_lines(self, shape, lines: List[str], font_size: int, bold: bool, color: RGBColor):
+        """将多行文本填入占位符；溢出处理统一委托 _fit_text。
+
+        改进点：
+        1. 单行超长检测：估算每行实际换行数，避免单行过长导致整体溢出
+        2. 迭代字号缩减：当总换行数超标时逐档下调字号（每次-2pt），而非单纯按行数比例缩放
+        3. 行间距自适应：字号≤14pt 时行距1.2，15-18pt 时 1.3，其余 1.5，避免小型文本浪费垂直空间
+        4. 文本框高度扩展：在不超出页面边界的前提下，允许占位符高度随内容增长
+        5. 截断+省略号：字号减至最小仍溢出时，按剩余容量截断最后一行并添加省略号
+        """
+        if not lines:
+            return
+
+        tf = shape.text_frame
+        tf.word_wrap = True
+        tf.clear()
+        first_p = tf.paragraphs[0]
+
+        shown_lines, final_font_size, line_spacing = self._fit_text(shape, lines, font_size)
+
         # 填入文本
         for i, line in enumerate(shown_lines):
             p = first_p if i == 0 else tf.add_paragraph()
             p.text = line
-            self._apply_paragraph(p, current_font_size, bold, color, line_spacing)
-
-        # 文本框高度扩展：若估算文本高度 > 当前框高，且不超出页面，则扩框
-        if shown_lines:
-            total_height_pt = self._estimate_text_height(current_font_size, line_spacing, len(shown_lines)) / 12700.0
-            if total_height_pt > box_height_pt:
-                # 计算可扩到的最大高度（不超出页面边界，保留 0.3 英寸底边距）
-                max_box_height_pt = page_height_pt - 0.3 * 72
-                new_box_height_pt = min(total_height_pt + 0.15 * 72, max_box_height_pt)  # 额外 0.15 英寸留白
-                new_box_height_emu = int(new_box_height_pt * 12700)
-                if new_box_height_emu > box_height_emu:
-                    shape.height = new_box_height_emu
-                    logger.debug("文本框高度已从 {} 扩展至 {}emu（估算文本高度 {}pt）", box_height_emu, new_box_height_emu, total_height_pt)
+            self._apply_paragraph(p, final_font_size, bold, color, line_spacing)
 
     # ---------- 页码 ----------
     def _add_page_number(self, prs, slide, page_num: int):
@@ -1277,11 +1479,43 @@ class PPTGenerator:
         return None
 
     def _get_body_placeholder(self, slide):
-        """查找正文占位符（非标题的第一个 body 占位符）"""
+        """查找正文占位符（非标题、且非日期/页脚/页码的第一个 body 占位符）。
+
+        跳过 DATE/FOOTER/SLIDE_NUMBER 等非正文占位符，避免 business_red 等模板
+        布局中这些占位符排在 BODY 之前时被误当作正文（填充后不显示）。
+        """
+        skip_types = {
+            PP_PLACEHOLDER.DATE,
+            PP_PLACEHOLDER.FOOTER,
+            PP_PLACEHOLDER.SLIDE_NUMBER,
+        }
         for shape in slide.shapes.placeholders:
-            if shape.placeholder_format.idx != 0:
+            idx = shape.placeholder_format.idx
+            ptype = shape.placeholder_format.type
+            if idx != 0 and ptype not in skip_types:
                 return shape
         return None
+
+    def _ensure_title(self, slide, palette: dict):
+        """确保有标题形状：有标题占位符则返回，否则自绘标题文本框。
+
+        兼容 business_red 等模板 content/quote/data/end 布局无 idx0 标题占位符的情况，
+        自绘文本框位置与 _LAYOUT_PLACEHOLDER_RECTS 的 content 布局一致。
+        """
+        title = slide.shapes.title
+        if title is not None:
+            return title
+        box = slide.shapes.add_textbox(Inches(0.5), Inches(0.4), Inches(12.3), Inches(1.0))
+        box.name = "TITLE_FALLBACK"
+        return box
+
+    def _ensure_body(self, slide, top: float = 1.95, height: float = 5.0,
+                     left: float = 0.5, width: float = 12.3):
+        """确保有正文形状：有正文占位符则返回，否则自绘文本框（兼容无正文占位符的模板布局）"""
+        body = self._get_body_placeholder(slide)
+        if body is not None:
+            return body
+        return slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
 
     # ---------- 字体/段落格式化 ----------
     def _format_shape(self, shape, font_size: int, bold: bool, color: RGBColor, align: PP_ALIGN):

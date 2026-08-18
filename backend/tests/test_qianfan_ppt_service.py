@@ -236,6 +236,30 @@ def test_generate_is_end_without_ppt_url(monkeypatch):
     assert exc.value.code == 3001
 
 
+def test_generate_errno_error(monkeypatch):
+    # 百度返回 errno != 0 的错误帧（如 5820001 生成失败）→ 立即抛异常并带出 error 信息，
+    # 而不是忽略错误帧直到 is_end 才误报"未返回下载地址"
+    lines = [
+        'data: {"status": "PPT生成中", "errno": 0}',
+        'data: {"errno": 5820001, "error": "生成失败", "is_end": true}',
+    ]
+    _fake_http(monkeypatch, FakeStreamClient(lines))
+    with pytest.raises(BizException) as exc:
+        _run(QianfanPPTService().generate("# 标题", "标题", "标题", lambda p, d: None))
+    assert exc.value.code == 3001
+    assert "5820001" in str(exc.value.message) or "生成失败" in str(exc.value.message)
+
+
+def test_generate_status_failed(monkeypatch):
+    # status 显式含"失败"（如"PPT导出失败"）→ 立即报错，不等 is_end
+    lines = ['data: {"status": "PPT导出失败", "errno": 0}']
+    _fake_http(monkeypatch, FakeStreamClient(lines))
+    with pytest.raises(BizException) as exc:
+        _run(QianfanPPTService().generate("# 标题", "标题", "标题", lambda p, d: None))
+    assert exc.value.code == 3001
+    assert "PPT导出失败" in str(exc.value.message)
+
+
 # ========== 5. download_ppt ==========
 
 def test_download_ppt(monkeypatch, tmp_path):

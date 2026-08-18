@@ -9,6 +9,7 @@
 约定：本服务任一步骤失败向上抛异常，由 ppt.py 调度层捕获并回退本地渲染引擎（兜底）。
 """
 import json
+import random
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Tuple
@@ -105,9 +106,12 @@ class QianfanPPTService:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+        # query_id/chat_id 用于关联大纲生成请求上下文；本系统大纲由本地 LLM 生成，
+        # 无百度大纲接口返回的真实 ID。实测百度对 0 值直接拒绝（errno=5820001 生成失败），
+        # 随机 15 位大整数可正常生成，故每次调用生成随机 ID。
         payload = {
-            "query_id": 0,  # 未使用百度大纲接口，两字段置 0
-            "chat_id": 0,
+            "query_id": random.randint(10**14, 10**15 - 1),
+            "chat_id": random.randint(10**14, 10**15 - 1),
             "outline": outline_md,
             "query": query,
             "title": title,
@@ -132,14 +136,19 @@ class QianfanPPTService:
                     try:
                         data = json.loads(data_str)
                     except json.JSONDecodeError:
+                        logger.warning("百度 AI PPT SSE 帧 JSON 解析失败: {}", data_str[:200])
                         continue
 
-                    if data.get("is_end"):
-                        ppt_url = ((data.get("data") or {}).get("ppt_url") or "").strip()
-                        if not ppt_url:
-                            raise BizException(3001, "百度 AI PPT 未返回下载地址")
-                        logger.info("百度 AI PPT 生成完成: title={}", title)
-                        return ppt_url
+                    # 记录原始帧（DEBUG），便于排查生成失败根因
+                    logger.debug("百度 AI PPT SSE 帧: {}", data_str)
+
+                    # 检查错误码：errno 非 0 立即失败（如 5820001 生成失败、模板解析失败、限流等）。
+                    # 若不检查，错误帧会被忽略直到 is_end 才误报"未返回下载地址"。
+                    errno = data.get("errno")
+                    if errno not in (None, 0):
+                        error_msg = (data.get("error") or "").strip()
+                        detail = error_msg or f"百度 AI PPT 生成失败（errno={errno}）"
+                        raise BizException(3001, detail)
 
                     status = (data.get("status") or "").strip()
                     if status:
@@ -147,6 +156,26 @@ class QianfanPPTService:
                             content_count += 1
                         progress, detail = self._map_status(status, content_count)
                         progress_cb(progress, detail)
+
+                    # 显式失败状态（如"PPT导出失败"）直接报错，不等 is_end
+                    if "失败" in status:
+                        raise BizException(3001, f"百度 AI PPT 生成失败：{status}")
+
+                    # 下载地址在 status="PPT导出结束" 帧返回，字段为 data.pptx_url
+                    # （is_end 仅为事件流结束标识，可能与导出结束帧同帧或不同帧，均需判断）
+                    if status == "PPT导出结束" or data.get("is_end"):
+                        data_obj = data.get("data") or {}
+                        ppt_url = (
+                            data_obj.get("pptx_url")
+                            or data_obj.get("ppt_url")
+                            or ""
+                        ).strip()
+                        if ppt_url:
+                            logger.info("百度 AI PPT 生成完成: title={}", title)
+                            return ppt_url
+                        if data.get("is_end"):
+                            # is_end 帧未携带下载地址 → 导出未完成，视为失败
+                            raise BizException(3001, "百度 AI PPT 未返回下载地址")
 
         # SSE 流正常结束但未收到 is_end，视为失败
         raise BizException(3001, "百度 AI PPT 生成未完成（流提前结束）")

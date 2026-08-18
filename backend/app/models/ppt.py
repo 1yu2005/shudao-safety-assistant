@@ -29,6 +29,9 @@ class PptProject(Base):
     # 状态管理
     status = Column(String(20), default="outlining", comment="状态：outlining/outline_confirmed/generating/completed/failed")
     
+    # 生成引擎选择（用户可选）：auto=自动（百度优先，失败回退本地）/ qianfan=强制百度AI / local=强制本地渲染
+    engine = Column(String(20), default="auto", comment="生成引擎：auto/qianfan/local")
+    
     # 文件路径
     file_path = Column(String(500), nullable=True, comment="生成后的.pptx路径")
     

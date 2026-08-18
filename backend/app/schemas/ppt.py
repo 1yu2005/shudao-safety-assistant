@@ -10,6 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 # 防止非法值携带路径穿越字符进入模板文件查找逻辑。
 _TEMPLATE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,50}$")
 
+# 生成引擎白名单：auto=自动（百度优先，失败回退本地）/ qianfan=强制百度AI / local=强制本地渲染
+_ENGINE_VALUES = {"auto", "qianfan", "local"}
+
 
 # ========== 请求Schema ==========
 
@@ -20,6 +23,7 @@ class GenerateOutlineIn(BaseModel):
     template: Optional[str] = Field("business_blue", description="模板标识")
     slide_count: Optional[int] = Field(10, description="目标页数（越界由服务层自动修正到 5-20）")
     extra_requirements: Optional[str] = Field("", description="额外要求")
+    engine: Optional[str] = Field("auto", description="生成引擎：auto/qianfan/local")
 
     @field_validator('template')
     @classmethod
@@ -35,6 +39,14 @@ class GenerateOutlineIn(BaseModel):
         if not _TEMPLATE_ID_RE.match(v):
             return 'business_blue'
         return v
+
+    @field_validator('engine')
+    @classmethod
+    def validate_engine(cls, v):
+        """引擎非法值回退默认 auto。"""
+        if v is None or v.strip() not in _ENGINE_VALUES:
+            return 'auto'
+        return v.strip()
 
 
 class UpdateOutlineIn(BaseModel):
@@ -67,5 +79,6 @@ class PptProjectListItem(BaseModel):
     theme: str
     template: str
     status: str
+    engine: Optional[str] = "auto"
     created_at: datetime
     updated_at: Optional[datetime]

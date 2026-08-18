@@ -64,6 +64,7 @@ services:
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
       QWEN_FLASH_API_KEY: ${QWEN_FLASH_API_KEY}
       VLM_API_KEY: ${VLM_API_KEY}
+      QIANFAN_PPT_API_KEY: ${QIANFAN_PPT_API_KEY}
       EMBEDDING_MODEL_PATH: /models/bge-large-zh-v1.5
       RERANKER_MODEL_PATH: /models/bge-reranker-base
       PPT_OUTPUT_DIR: /app/ppt_outputs

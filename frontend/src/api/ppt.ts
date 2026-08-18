@@ -14,6 +14,9 @@ export interface OutlineData {
   slides: SlideItem[]
 }
 
+// 生成引擎：auto=自动（百度优先，失败回退本地）/ qianfan=强制百度AI / local=强制本地渲染
+export type PptEngine = 'auto' | 'qianfan' | 'local'
+
 // 百度 AI PPT 引擎当日免费额度（/ppt/quota 返回）
 export interface PptQuotaInfo {
   engine: 'qianfan' | 'local'
@@ -32,6 +35,7 @@ export const generateOutline = (data: {
   template?: string
   slide_count?: number
   extra_requirements?: string
+  engine?: PptEngine
 }) => post<{ project_id: number; title: string; outline: OutlineData }>('/ppt/outline', data)
 
 // 更新大纲并确认（status → outline_confirmed）
@@ -50,6 +54,7 @@ export const getGenerateStatus = (id: number) =>
     progress: number
     detail: string
     file_path: string | null
+    engine: PptEngine
     created_at: string
   }>(`/ppt/status/${id}`)
 

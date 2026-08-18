@@ -79,5 +79,86 @@
       "profile": 3,
       "comparison": 3
     }
+  },
+  "business_darkblue": {
+    "name": "深蓝商务",
+    "description": "深蓝#1B2A4A+白+亮蓝，稳重商务风格",
+    "color_palette": {
+      "primary": "#1B2A4A",
+      "secondary": "#2C4A7C",
+      "accent": "#5B8DEF",
+      "background": "#F0F4FA",
+      "surface": "#FFFFFF",
+      "text": "#1F2937",
+      "muted": "#6B7280",
+      "highlight": "#C00000"
+    },
+    "font": "微软雅黑",
+    "layouts": {
+      "title": 0,
+      "contents": 2,
+      "content": 1,
+      "two_content": 3,
+      "end": 4,
+      "split": 1,
+      "quote": 1,
+      "data": 1,
+      "profile": 3,
+      "comparison": 3
+    }
+  },
+  "business_red": {
+    "name": "商务红",
+    "description": "深红#8B1A1A+白+亮红，庄重热烈风格",
+    "color_palette": {
+      "primary": "#8B1A1A",
+      "secondary": "#C0392B",
+      "accent": "#E74C3C",
+      "background": "#FDF2F2",
+      "surface": "#FFFFFF",
+      "text": "#333333",
+      "muted": "#6B7280",
+      "highlight": "#C00000"
+    },
+    "font": "微软雅黑",
+    "layouts": {
+      "title": 0,
+      "contents": 2,
+      "content": 1,
+      "two_content": 3,
+      "end": 4,
+      "split": 1,
+      "quote": 1,
+      "data": 1,
+      "profile": 3,
+      "comparison": 3
+    }
+  },
+  "business_warm": {
+    "name": "暖色商务",
+    "description": "暖棕#92400E+米白+琥珀，温暖亲和风格",
+    "color_palette": {
+      "primary": "#92400E",
+      "secondary": "#D97706",
+      "accent": "#F59E0B",
+      "background": "#FFF7ED",
+      "surface": "#FFFFFF",
+      "text": "#333333",
+      "muted": "#6B7280",
+      "highlight": "#C0392B"
+    },
+    "font": "微软雅黑",
+    "layouts": {
+      "title": 0,
+      "contents": 2,
+      "content": 1,
+      "two_content": 3,
+      "end": 4,
+      "split": 1,
+      "quote": 1,
+      "data": 1,
+      "profile": 3,
+      "comparison": 3
+    }
   }
 }

@@ -9,6 +9,7 @@
 from typing import Dict, List
 
 import jieba
+from loguru import logger
 from rank_bm25 import BM25Okapi
 
 from app.rag import get_embedding_model, get_reranker_model
@@ -65,11 +66,23 @@ class HybridRetriever:
 
     # ---------- 对外主接口 ----------
     def retrieve(self, query: str, top_k: int = 5) -> List[dict]:
-        """完整流水线：召回 -> 融合 -> 精排 -> 阈值过滤。"""
-        vector_hits = self._vector_search(query, top_k=20)
+        """完整流水线：召回 -> 融合 -> 精排 -> 阈值过滤。
+
+        向量检索（Milvus）失败时自动降级为仅 BM25 检索，不阻塞主流程
+        （RAG 为可选增强，向量库不可用不应导致业务接口 500）。
+        """
+        vector_hits = []
+        try:
+            vector_hits = self._vector_search(query, top_k=20)
+        except Exception as e:
+            logger.warning("向量检索失败（Milvus 不可用），降级为仅 BM25 检索: {}", e)
+
         bm25_hits = self._bm25_search(query, top_k=5)
 
         fused = self._rrf(vector_hits, bm25_hits, k=RRF_K)[:10]
+
+        if not fused:
+            return []
 
         reranked = get_reranker_model().rerank(query, fused, top_k=top_k)
 
