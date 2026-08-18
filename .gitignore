@@ -36,3 +36,9 @@ Thumbs.db
 # Docker
 docker/mysql_data/
 docker/redis_data/
+
+# docs
+docs/
+启动指南.md
+使用说明书.md
+PPT_QIANFAN_REVIEW.md

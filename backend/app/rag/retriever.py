@@ -89,6 +89,48 @@ class HybridRetriever:
         # 阈值过滤：Reranker 分数低于 0.3 的片段视为噪声
         return [d for d in reranked if d.get("score", 0) >= SCORE_THRESHOLD]
 
+    # ---------- 阶段化检索（评估专用） ----------
+    def retrieve_stages(self, query: str) -> dict:
+        """返回检索流水线各阶段中间结果，供离线评估逐阶段计算指标。
+
+        不改变线上 retrieve() 行为，仅额外暴露中间产物：
+        - vector: 向量召回 top20（含相似度 score）
+        - bm25:  BM25 召回 top5
+        - rrf:   双路融合 top10（含融合分 _rrf）
+        - rerank: BGE Reranker 精排 top5（含精排 score）
+        - final:  阈值过滤后的最终结果（与 retrieve 一致）
+
+        注意：本方法会触发 embedding 与 reranker 同时加载，
+        内存受限的评估场景请使用各阶段子方法（_recall_stages / _rerank_stage）分步执行。
+        """
+        return {
+            "vector": self._recall_stages(query)["vector"],
+            "bm25": self._recall_stages(query)["bm25"],
+            "rrf": self._recall_stages(query)["rrf"],
+            "rerank": self._rerank_stage(query),
+            "final": self.retrieve(query, top_k=5),
+        }
+
+    def _recall_stages(self, query: str) -> dict:
+        """召回阶段（仅向量 + BM25 + RRF，不加载 Reranker）。"""
+        vector_hits = []
+        try:
+            vector_hits = self._vector_search(query, top_k=20)
+        except Exception as e:
+            logger.warning("向量检索失败（Milvus 不可用）: {}", e)
+        bm25_hits = self._bm25_search(query, top_k=5)
+        fused = self._rrf(vector_hits, bm25_hits, k=RRF_K)[:10]
+        return {"vector": vector_hits, "bm25": bm25_hits, "rrf": fused}
+
+    def _rerank_stage(self, query: str, fused: List[dict] = None,
+                      top_k: int = 5) -> List[dict]:
+        """精排阶段：对 RRF 融合结果做 Reranker 重排（默认取 RRF top10）。"""
+        if fused is None:
+            fused = self._recall_stages(query)["rrf"]
+        if not fused:
+            return []
+        return get_reranker_model().rerank(query, fused, top_k=top_k)
+
 
 # 模块级单例（chunks 由启动流程注入，见 4.12 联调）
 retriever = HybridRetriever()
