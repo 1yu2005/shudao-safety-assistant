@@ -120,6 +120,10 @@ def load_documents(kb_dir: str = KB_DIR) -> List[Dict]:
 
         text = _extract_pdf_text(pdf_path)
 
+        # 跳过扫描件/空文本 PDF（pypdf 提取不出文本，避免产生空 chunk）
+        if not text.strip():
+            continue
+
         # 用该类型对应参数创建切分器
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=chunk_size,
@@ -136,8 +140,9 @@ def load_documents(kb_dir: str = KB_DIR) -> List[Dict]:
             })
 
     # 统一分配稳定 chunk_id，供 BM25（内存）与 Milvus（向量库）对齐
+    # 注意：chunk 数量级可能上万（682 份 PDF），用 05d 保证编号位数充足
     for i, c in enumerate(chunks, 1):
-        c["chunk_id"] = f"chunk_{i:04d}"
+        c["chunk_id"] = f"chunk_{i:05d}"
     return chunks
 
 def build_index(rebuild: bool = False) -> int:
