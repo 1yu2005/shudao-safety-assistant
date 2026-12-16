@@ -42,3 +42,36 @@ docs/
 启动指南.md
 使用说明书.md
 PPT_QIANFAN_REVIEW.md
+
+# 离线安装包（体积过大，请按 requirements 自行下载）
+wheels/
+backend/wheels/
+*.whl
+
+# 知识库原始语料（含第三方版权文档，请自行准备后重建）
+backend/knowledge_base/
+
+# Ultralytics 运行时本机配置
+.ultralytics/
+weights/
+runs/
+
+# 测试与类型检查缓存
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# 构建日志与临时文件
+build_frontend.log
+temp/
+tmp/
+*.tmp
+*.bak
+
+# 编辑器/IDE 个人草稿
+IDEA.md
+*.code-workspace
+
