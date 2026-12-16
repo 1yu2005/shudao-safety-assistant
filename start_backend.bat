@@ -1,34 +1,34 @@
 @echo off
-chcp 65001 >nul
+chcp 936 >nul
 setlocal enabledelayedexpansion
 cd /d "%~dp0backend"
 
 echo ============================================
-echo  èœ€é“å®‰å…¨åŠ©æ‰‹ - åç«¯å¯åŠ¨è„šæœ¬
+echo  ÊñµÀ°²È«ÖúÊÖ - ºó¶ËÆô¶¯½Å±¾
 echo ============================================
 
-REM æ£€æŸ¥ 8000 ç«¯å£æ˜¯å¦è¢«å ç”¨ï¼ˆé˜²æ­¢é‡å¤å¯åŠ¨ uvicorn å¯¼è‡´ Milvus é”å†²çªï¼‰
+REM ¼ì²é 8000 ¶Ë¿ÚÊÇ·ñ±»Õ¼ÓÃ£¨·ÀÖ¹ÖØ¸´Æô¶¯ uvicorn µ¼ÖÂ Milvus Ëø³åÍ»£©
 set FOUND_PID=
 for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":8000" ^| findstr "LISTENING"') do (
     set FOUND_PID=%%a
 )
 
 if defined FOUND_PID (
-    echo [æç¤º] æ£€æµ‹åˆ°ç«¯å£ 8000 å·²è¢«è¿›ç¨‹ PID=!FOUND_PID! å ç”¨ã€‚
-    echo        è¿™é€šå¸¸æ˜¯ä¹‹å‰æœªå…³é—­çš„ uvicorn å®ä¾‹ï¼Œä¼šå ç”¨ Milvus å‘é‡åº“é”ï¼Œ
-    echo        å¯¼è‡´æ–°å®ä¾‹æ— æ³•ä½¿ç”¨çŸ¥è¯†åº“æ£€ç´¢ã€‚
-    set /p CHOICE=æ˜¯å¦ç»ˆæ­¢è¯¥è¿›ç¨‹å¹¶é‡æ–°å¯åŠ¨ï¼Ÿ(Y/N):
+    echo [ÌáÊ¾] ¼ì²âµ½¶Ë¿Ú 8000 ÒÑ±»½ø³Ì PID=!FOUND_PID! Õ¼ÓÃ¡£
+    echo        ÕâÍ¨³£ÊÇÖ®Ç°Î´¹Ø±ÕµÄ uvicorn ÊµÀı£¬»áÕ¼ÓÃ Milvus ÏòÁ¿¿âËø£¬
+    echo        µ¼ÖÂĞÂÊµÀıÎŞ·¨Ê¹ÓÃÖªÊ¶¿â¼ìË÷¡£
+    set /p CHOICE=ÊÇ·ñÖÕÖ¹¸Ã½ø³Ì²¢ÖØĞÂÆô¶¯£¿[Y/N]: 
     if /i "!CHOICE!"=="Y" (
         taskkill /F /PID !FOUND_PID! >nul 2>&1
-        echo å·²ç»ˆæ­¢æ—§è¿›ç¨‹ï¼Œç­‰å¾… 2 ç§’é‡Šæ”¾ Milvus é”...
+        echo ÒÑÖÕÖ¹¾É½ø³Ì£¬µÈ´ı 2 ÃëÊÍ·Å Milvus Ëø...
         timeout /t 2 >nul
     ) else (
-        echo å·²å–æ¶ˆå¯åŠ¨ã€‚
+        echo ÒÑÈ¡ÏûÆô¶¯¡£
         pause
         exit /b
     )
 )
 
-echo å¯åŠ¨åç«¯æœåŠ¡ï¼ˆhttp://localhost:8000ï¼‰...
+echo Æô¶¯ºó¶Ë·şÎñ£¨http://localhost:8000£©...
 .\venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
 pause

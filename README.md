@@ -1,14 +1,3 @@
----
-AIGC:
-    Label: "1"
-    ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: 1e6681906ba353515652363d40e031ff_125bbe60f90911f1b4df52540072b1e8
-    ReservedCode1: kxh/G+n9vB9V+GdjM1FvOtN1LzrWDppIYwYgwkpQF6m6z6Ya7TRmZNWeVaaISD3OcXjcAc+wSUdCq+HPE9f55AhmK6JRvO78rwSslCSYF8Moddt0Q7xJ4ST2U3HBbZOJTYPzmBtAz8LySYs8w/yBkECPmXt9RDnSqv5vNgIa2bMxWhVNBJsBdaqcEPA=
-    ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: 1e6681906ba353515652363d40e031ff_125bbe60f90911f1b4df52540072b1e8
-    ReservedCode2: kxh/G+n9vB9V+GdjM1FvOtN1LzrWDppIYwYgwkpQF6m6z6Ya7TRmZNWeVaaISD3OcXjcAc+wSUdCq+HPE9f55AhmK6JRvO78rwSslCSYF8Moddt0Q7xJ4ST2U3HBbZOJTYPzmBtAz8LySYs8w/yBkECPmXt9RDnSqv5vNgIa2bMxWhVNBJsBdaqcEPA=
----
-
 # 蜀道安全助手（ShuDao Safety Assistant）
 
 面向公路工程施工场景的**安全管理平台**：把「隐患上报 → 派单 → 整改 → 验收」的全流程闭环、AI 图像隐患识别、RAG 安全知识问答、AI PPT 工坊与数据看板整合进一个 Web 应用。
@@ -471,4 +460,3 @@ venv\Scripts\python -m scripts.cleanup_old_data            # 按保留期清理�
 ## 14. 免责声明
 
 本项目为面向公路工程施工安全管理的技术演示与实践工程，AI 生成的隐患判定、法规问答与培训材料**仅供参考**，不能替代专业安全评估、法定审查与企业安全管理制度。实际安全生产决策请以现行法律法规、行业标准与具备资质的专业人员意见为准。
-*（内容由AI生成，仅供参考）*
