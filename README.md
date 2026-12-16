@@ -213,11 +213,11 @@ shudao-safety-assistant/
 │   │   ├── services/               业务：隐患、识别、聊天、RAG、PPT（本地+千帆）、审计、通知
 │   │   ├── rag/                    知识库加载、Embedding、检索器、Reranker、向量库
 │   │   └── templates/ppt/          6 套 PPT 模板 + 布局映射
-│   ├── knowledge_base/             7 类目录组织的安全法规/标准/预案/案例 PDF（约 315 份）
+│   ├── knowledge_base/             7 类目录组织的安全法规/标准/预案/案例 PDF（本地保留，不入库）
 │   ├── migrations/                 Alembic 迁移
 │   ├── scripts/                    备份、过期数据清理
 │   ├── tests/                      pytest 用例
-│   ├── wheels/linux/               离线 wheel 预下载（镜像构建期 --no-index 安装）
+│   ├── wheels/linux/               离线 wheel 预下载（本地保留，不入库）
 │   ├── Dockerfile                  基于 CUDA 12.8 运行时镜像
 │   └── requirements*.txt / alembic.ini / pyproject.toml
 ├── frontend/                       Vue 3 前端
@@ -231,12 +231,12 @@ shudao-safety-assistant/
 ├── database/                       schema.sql、init_data.sql、分阶段迁移 SQL
 ├── docker/                         docker-compose.yml、docker-compose.prod.yml
 ├── rag_eval/                       RAG 离线评测：测试集构建、评测脚本、报告
-├── docs/                           需求/接口/技术/开发流程/优化领域文档（本地）
 ├── .github/                        CI 工作流与 dependabot 配置
 ├── DEPLOY.md                       部署与故障排查
-├── 启动指南.md / 使用说明书.md       本地说明文档（本地）
 └── .env.example                    环境变量模板
 ```
+
+除上述代码与配置外，`backend/wheels/`、`backend/knowledge_base/`、`docs/` 及若干本地草稿均在 `.gitignore` 中排除，仅保留在本地，不影响克隆仓库后的开发与部署（详见第 13 章）。
 
 ## 6. 快速开始
 
@@ -454,20 +454,18 @@ venv\Scripts\python -m scripts.cleanup_old_data            # 按保留期清理�
 | 文档 | 内容 |
 | --- | --- |
 | [DEPLOY.md](DEPLOY.md) | 服务器要求、GPU 校验、启动步骤、备份、故障排查 |
-| `docs/01_PRD_产品需求文档.md` | 产品目标、功能清单、验收标准 |
-| `docs/02_AI技术方案.md` | 模型选型、RAG 流水线、Prompt 设计、PPT 生成、成本控制 |
-| `docs/03_API接口文档.md` | 全量接口契约、业务码、请求响应示例 |
-| `docs/04_技术框架方案.md` | 分层架构、关键设计、数据库设计、安全设计 |
-| `docs/开发流程/` | 逐日开发流程、权限矩阵、配置说明、数据保留策略 |
-| `rag_eval/report.md` | 检索链路离线评测结果 |
+| [知识库重建说明.md](知识库重建说明.md) | 语料目录组织、分块与向量库重建流程 |
+| [rag_eval/report.md](rag_eval/report.md) | 检索链路离线评测结果 |
+| [.env.example](.env.example) | 全量环境变量模板与注释 |
 
 ## 13. 已知限制与注意事项
 
-- **仓库体积**：`backend/wheels/linux/` 为离线预下载 wheel（约 4 GB，含 torch cu128 及其 CUDA 运行库），用于镜像构建期断网安装；若上传 GitHub 建议排除该目录（单文件超过 100 MB 会被拒绝），构建时可改为联网安装或使用 Git LFS。
-- **知识库版权**：`backend/knowledge_base/` 中的法规、标准、预案与案例仅供学习演示，请自行确认再分发权限。
-- **模型文件不入库**：BGE 两个模型目录需本地准备，通过 `.env` 中的路径挂载进容器。
-- **密钥不入库**：`.env`、`.env.example` 中的密钥占位必须替换为真实值，请勿提交真实密钥。
-- **未纳入版本库的目录**：`docs/`、`启动指南.md`、`使用说明书.md` 当前被 `.gitignore` 排除，如需随仓库发布请调整忽略规则。
+- **离线依赖不入库**：`backend/wheels/`（约 4 GB，含 torch cu128 及其 CUDA 运行库，单文件最大 782 MB）已在 `.gitignore` 排除。该目录仅用于构建镜像时断网 `--no-index` 安装；联网环境可跳过，或自行下载后放回，亦可改用镜像源加速。
+- **知识库语料不入库**：`backend/knowledge_base/`（约 316 份 PDF）已在 `.gitignore` 排除，其中的法规、标准、预案与案例仅供学习演示，请自行确认再分发权限后放入该目录。
+- **模型文件不入库**：`yolov8n.pt` 随仓库提供；BGE 两个模型目录需本地准备，通过 `.env` 中的路径挂载进容器。
+- **密钥不入库**：`.env` 已在 `.gitignore` 排除，请仅在 `.env.example` 中维护占位符，切勿提交真实密钥。
+- **未纳入版本库的本地内容**：`backend/wheels/`、`backend/knowledge_base/`、`docs/`、`启动指南.md`、`使用说明书.md`、`PPT_QIANFAN_REVIEW.md`、`IDEA.md`，以及缓存与构建日志（`.pytest_cache/`、`__pycache__/`、`build_frontend.log` 等）。当前仓库跟踪文件约 185 个、体积约 32 MB，可直接推送 GitHub。
+- **Git 历史**：构建历史中曾出现的离线依赖包与语料已从全部提交中剔除，克隆后不会拉取上述大文件。
 - **许可证**：仓库暂未附带 LICENSE 文件，对外开源前请补充明确的许可协议。
 
 ## 14. 免责声明
