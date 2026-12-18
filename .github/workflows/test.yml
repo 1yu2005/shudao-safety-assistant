@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # I2 自动化测试流水线：pytest（含覆盖率）+ 前端构建冒烟
 # 触发：push / PR 到 main（与 I1 并行，互不依赖）
 # 说明：pytest 需 MySQL/Redis 依赖时自动跳过（pytest.importorskip），
@@ -34,16 +34,17 @@ jobs:
       DATABASE_URL_SYNC: mysql+pymysql://root:root@127.0.0.1:3306/safety_test?charset=utf8mb4
       JWT_SECRET_KEY: ci-test-secret-key-not-for-production
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Install deps
         run: |
           pip install --upgrade pip
           # requirements.txt 中 torch/torchvision/torchaudio 带 +cu128 本地版本号，PyPI 无对应包
-          # CI 无 GPU，先装 CPU 版 torch 以满足 sentence-transformers 的运行依赖，再装其余依赖
-          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio
+          # CI 无 GPU，装同版本 CPU wheel 以满足 sentence-transformers 的运行依赖，再装其余依赖
+          pip install --index-url https://download.pytorch.org/whl/cpu \
+            torch==2.11.0+cpu torchvision==0.26.0+cpu torchaudio==2.11.0+cpu
           grep -v '+cu' requirements.txt > "$RUNNER_TEMP/requirements-ci.txt"
           pip install -r "$RUNNER_TEMP/requirements-ci.txt" -r requirements-dev.txt
       - name: Run pytest with coverage
@@ -51,7 +52,7 @@ jobs:
           pytest tests -q --cov=app --cov-report=term-missing --cov-fail-under=0
       - name: Upload coverage artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: coverage
           path: backend/.coverage
@@ -63,8 +64,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "20"
           cache: npm

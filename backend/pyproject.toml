@@ -19,3 +19,10 @@ select = ["F", "E9", "I"]
 
 [tool.ruff.format]
 quote-style = "double"
+
+# pytest 配置：让 `import app.*` 在 CI/本地均可用
+# CI 在 backend 目录执行 `pytest tests`，默认 prepend 模式只把 backend/tests
+# 插入 sys.path，缺少 backend 本身会报 ModuleNotFoundError: No module named 'app'
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
