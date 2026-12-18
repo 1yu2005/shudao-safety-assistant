@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # I1 代码质量门禁：后端 ruff（必须） + mypy（非阻塞）+ 前端 vue-tsc 构建
 # 触发：push / PR 到 main
 # =====================================================================
@@ -18,8 +18,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Install dev deps
@@ -37,14 +37,17 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Install runtime deps
         run: |
           pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt
+          # requirements.txt 的 torch 三件套为 +cu128 本地版本，PyPI 无对应包，CI 改装 CPU 版
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio
+          grep -v '+cu' requirements.txt > "$RUNNER_TEMP/requirements-ci.txt"
+          pip install -r "$RUNNER_TEMP/requirements-ci.txt" -r requirements-dev.txt
       - name: mypy check
         run: mypy app --ignore-missing-imports || true
 
@@ -55,8 +58,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "20"
           cache: npm

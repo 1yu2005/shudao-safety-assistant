@@ -41,7 +41,11 @@ jobs:
       - name: Install deps
         run: |
           pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt
+          # requirements.txt 中 torch/torchvision/torchaudio 带 +cu128 本地版本号，PyPI 无对应包
+          # CI 无 GPU，先装 CPU 版 torch 以满足 sentence-transformers 的运行依赖，再装其余依赖
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio
+          grep -v '+cu' requirements.txt > "$RUNNER_TEMP/requirements-ci.txt"
+          pip install -r "$RUNNER_TEMP/requirements-ci.txt" -r requirements-dev.txt
       - name: Run pytest with coverage
         run: |
           pytest tests -q --cov=app --cov-report=term-missing --cov-fail-under=0
