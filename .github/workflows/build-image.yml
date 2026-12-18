@@ -3,6 +3,10 @@
 # 触发：main 分支 push（含 tag v*）→ 构建后端/前端镜像并推送 Docker Hub
 # 需要仓库 Secrets：DOCKERHUB_USERNAME / DOCKERHUB_TOKEN
 # 镜像 tag：main 分支为 latest；v* tag 为语义化版本号
+# 跳过条件（跳过时 job 仍为成功，只打 notice，避免 main 长期红灯）：
+#   1) 未配置 Docker Hub 凭据 → 跳过登录、构建与推送
+#   2) backend/wheels 未入库（.gitignore 排除）→ 跳过后端镜像构建
+#      后端 Dockerfile 使用 --no-index 从离线 wheel 安装 torch cu128，必须有该目录
 # =====================================================================
 name: Build & Push Images
 
@@ -18,10 +22,32 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: Detect build capability
+        id: caps
+        env:
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          # 凭据是否已配置（secrets 不能直接用于 if，故在 shell 内判定）
+          if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then
+            echo "has_creds=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_creds=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 DOCKERHUB_USERNAME / DOCKERHUB_TOKEN，跳过登录、构建与推送。"
+          fi
+          # 后端 Dockerfile 依赖离线 wheel（.gitignore 排除，不入库）
+          if [ -d backend/wheels ]; then
+            echo "has_wheels=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_wheels=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::backend/wheels 未纳入版本库，跳过后端镜像构建。"
+          fi
 
       - name: Compute image tag
         id: meta
+        if: steps.caps.outputs.has_creds == 'true'
         run: |
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
@@ -30,16 +56,19 @@ jobs:
           fi
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        if: steps.caps.outputs.has_creds == 'true'
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to Docker Hub
-        uses: docker/login-action@v3
+        if: steps.caps.outputs.has_creds == 'true'
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build & push backend
-        uses: docker/build-push-action@v6
+        if: steps.caps.outputs.has_creds == 'true' && steps.caps.outputs.has_wheels == 'true'
+        uses: docker/build-push-action@v7
         with:
           context: backend
           file: backend/Dockerfile
@@ -49,7 +78,8 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Build & push frontend
-        uses: docker/build-push-action@v6
+        if: steps.caps.outputs.has_creds == 'true'
+        uses: docker/build-push-action@v7
         with:
           context: frontend
           file: frontend/Dockerfile
