@@ -128,7 +128,7 @@ def test_assign_forbidden_for_employee():
     with pytest.raises(BizException) as exc:
         _run(svc.assign(
             hazard_id=1,
-            data=HazardAssignRequest(assignee_id=101, deadline=datetime.now()),
+            data=HazardAssignRequest(assignee_id=101, deadline=datetime.now() + timedelta(days=3)),
             operator_id=2,
             operator_role="employee",
         ))
@@ -146,7 +146,7 @@ def test_assign_wrong_state():
     with pytest.raises(BizException) as exc:
         _run(svc.assign(
             hazard_id=1,
-            data=HazardAssignRequest(assignee_id=101, deadline=datetime.now()),
+            data=HazardAssignRequest(assignee_id=101, deadline=datetime.now() + timedelta(days=3)),
             operator_id=1,
             operator_role="admin",
         ))
@@ -163,7 +163,7 @@ def test_assign_assignee_must_be_safety_officer():
     with pytest.raises(BizException) as exc:
         _run(svc.assign(
             hazard_id=1,
-            data=HazardAssignRequest(assignee_id=101, deadline=datetime.now()),
+            data=HazardAssignRequest(assignee_id=101, deadline=datetime.now() + timedelta(days=3)),
             operator_id=1,
             operator_role="admin",
         ))
