@@ -59,7 +59,7 @@ async def create_session(db: AsyncSession = Depends(get_db),
             .where(ChatSession.id == s.id))
         s = result.scalar_one()
         return success_response(data=SessionOut.model_validate(s).model_dump())
-    except Exception as e:
+    except Exception:
         # 记录详细错误堆栈，供排障定位（D8：用户侧只看到统一 500 提示，不泄露内部细节）
         logger.exception("创建会话失败 session_id=None, user_id={}", user.id)
         # 重新抛出，交由全局异常处理器返回统一 500 响应

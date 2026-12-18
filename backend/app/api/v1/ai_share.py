@@ -15,7 +15,6 @@ import secrets
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends
-from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
