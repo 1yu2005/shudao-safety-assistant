@@ -50,7 +50,7 @@ jobs:
           echo "JSON 报告: $RUNNER_TEMP/pip-audit-report.json"
           exit 0
       - name: Upload audit report
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: pip-audit-report
           path: ${{ runner.temp }}/pip-audit-report.json

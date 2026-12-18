@@ -1,4 +1,4 @@
-﻿# =====================================================================
+# =====================================================================
 # I2 自动化测试流水线：pytest（含覆盖率）+ 前端构建冒烟
 # 触发：push / PR 到 main（与 I1 并行，互不依赖）
 # 说明：pytest 需 MySQL/Redis 依赖时自动跳过（pytest.importorskip），
@@ -52,7 +52,7 @@ jobs:
           pytest tests -q --cov=app --cov-report=term-missing --cov-fail-under=0
       - name: Upload coverage artifact
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: backend/.coverage
