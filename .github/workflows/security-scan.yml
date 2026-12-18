@@ -23,22 +23,26 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Install pip-audit
         run: pip install pip-audit
+      # torch==2.11.0+cu128 等为本地 GPU 轮子版本标识，仅在 PyTorch 官方 cu128 源存在，
+      # 干净 CI 环境无法解析，审计前剔除；GPU 依赖的漏洞由 Trivy 镜像扫描覆盖。
+      - name: Prepare auditable requirements
+        run: grep -v '+cu' requirements.txt > "$RUNNER_TEMP/requirements-audit.txt" || cp requirements.txt "$RUNNER_TEMP/requirements-audit.txt"
       - name: Audit runtime deps
-        run: pip-audit -r requirements.txt
+        run: pip-audit -r "$RUNNER_TEMP/requirements-audit.txt"
 
   image-scan:
     name: Container image scan (Trivy)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Trivy filesystem scan (backend)
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: backend
