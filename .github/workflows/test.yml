@@ -1,4 +1,4 @@
-﻿# =====================================================================
+# =====================================================================
 # I2 自动化测试流水线：pytest（含覆盖率）+ 前端构建冒烟
 # 触发：push / PR 到 main（与 I1 并行，互不依赖）
 # 说明：pytest 需 MySQL/Redis 依赖时自动跳过（pytest.importorskip），
@@ -35,7 +35,7 @@ jobs:
       JWT_SECRET_KEY: ci-test-secret-key-not-for-production
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Install deps
