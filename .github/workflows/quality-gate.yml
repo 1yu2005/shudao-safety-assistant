@@ -1,4 +1,4 @@
-﻿# =====================================================================
+# =====================================================================
 # I1 代码质量门禁：后端 ruff（必须） + mypy（非阻塞）+ 前端 vue-tsc 构建
 # 触发：push / PR 到 main
 # =====================================================================
@@ -59,7 +59,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: npm

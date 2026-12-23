@@ -1,4 +1,4 @@
-﻿# =====================================================================
+# =====================================================================
 # I2 自动化测试流水线：pytest（含覆盖率）+ 前端构建冒烟
 # 触发：push / PR 到 main（与 I1 并行，互不依赖）
 # 说明：pytest 需 MySQL/Redis 依赖时自动跳过（pytest.importorskip），
@@ -65,7 +65,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: npm
